@@ -232,14 +232,14 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun withTopMargin(view: View, top: Int): LinearLayout.LayoutParams {
+    private fun withTopMargin(view: View, top: Int): View {
         val params = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         )
         params.setMargins(0, top, 0, 0)
         view.layoutParams = params
-        return params
+        return view
     }
 
     private fun sectionLabel(text: String): TextView {
@@ -315,11 +315,13 @@ class MainActivity : Activity() {
         stopPulse()
         val scaleX = ObjectAnimator.ofFloat(statusDot, View.SCALE_X, 0.7f, 1.3f)
         val scaleY = ObjectAnimator.ofFloat(statusDot, View.SCALE_Y, 0.7f, 1.3f)
+        scaleX.repeatCount = ValueAnimator.INFINITE
+        scaleX.repeatMode = ValueAnimator.REVERSE
+        scaleY.repeatCount = ValueAnimator.INFINITE
+        scaleY.repeatMode = ValueAnimator.REVERSE
         pulseSet = AnimatorSet().apply {
             playTogether(scaleX, scaleY)
             duration = 650
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
             start()
         }
     }
