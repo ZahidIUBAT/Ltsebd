@@ -29,3 +29,6 @@ models/
 *.jks
 *.keystore
 *.p12
+
+# Generated signing secret handed to the repo owner in chat - never commit.
+KEYSTORE_BASE64.txt
