@@ -22,3 +22,8 @@ app/src/main/cpp/lib/
 *.onnx
 *.bin.gz
 models/
+
+# Signing keystores: live in GitHub Secrets only, never commit.
+*.jks
+*.keystore
+*.p12
