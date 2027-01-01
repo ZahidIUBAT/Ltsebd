@@ -3,19 +3,23 @@
 # Download the 6 TinyASR model files (3 language packs + VAD + tinylid +
 # tinypar), verify each .gz against its pinned SHA-256 and gunzip them.
 #
-# Usage: scripts/fetch-models.sh [--to DIR]     (default DIR=/tmp/tinyasr-models)
+# Usage: scripts/fetch-models.sh [--to DIR] [--gz-only]
+#        default DIR=/tmp/tinyasr-models
 #
-# This is for host-side verification (verification/verify.c). The Android app
-# does not need this: ModelManager downloads + verifies + unpacks the same
-# catalog (see app/.../Models.kt) into filesDir/tinyasr/ on first launch.
+# Default mode also gunzips: for host-side verification (verification/verify.c).
+# --gz-only keeps just the verified .gz files: CI uses it to bundle the packs
+# into app/src/main/assets/models/ so the APK works fully offline (the app
+# unpacks them into filesDir/tinyasr/ on first launch; see ModelManager.kt).
 
 set -euo pipefail
 
 OUT="/tmp/tinyasr-models"
+GZ_ONLY=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --to) OUT="$2"; shift 2 ;;
-        -h|--help) echo "Usage: $0 [--to DIR]"; exit 0 ;;
+        --gz-only) GZ_ONLY=1; shift ;;
+        -h|--help) echo "Usage: $0 [--to DIR] [--gz-only]"; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
