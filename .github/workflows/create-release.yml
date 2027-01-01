@@ -159,8 +159,21 @@ jobs:
           set -euo pipefail
           if [[ -n "${KEYSTORE_B64:-}" ]]; then
             keystore="$RUNNER_TEMP/release.jks"
-            printf '%s' "$KEYSTORE_B64" | base64 -d > "$keystore"
-            test -s "$keystore" || { echo "::error::Decoded keystore is empty"; exit 1; }
+            # Tolerate wrapped pastes: strip all whitespace before decoding.
+            clean_b64="$(printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]')"
+            diag="secret chars=${#KEYSTORE_B64} stripped=${#clean_b64} (expected 3344 for the generated Ltsebd key)"
+            if ! printf '%s' "$clean_b64" | base64 -d > "$keystore" 2> "$RUNNER_TEMP/b64err"; then
+              echo "::error::KEYSTORE_FILE base64 decode failed ($diag): $(cat "$RUNNER_TEMP/b64err"). Re-copy the whole single-line base64 block into the secret."
+              exit 1
+            fi
+            decoded_size="$(wc -c < "$keystore" | tr -d ' ')"
+            decoded_sha="$(sha256sum "$keystore" | awk '{print $1}')"
+            magic="$(head -c 4 "$keystore" | od -An -tx1 | tr -d ' \n')"
+            echo "Decoded keystore: $decoded_size bytes (expected 2506), magic=$magic, sha256=$decoded_sha"
+            if [[ "$decoded_sha" != "f42c3a239aff018366756ced097676b331e5f7df72f9696390c0945084777153" ]]; then
+              echo "::warning::Decoded keystore sha256 differs from the generated Ltsebd key ($diag, decoded $decoded_size bytes). If you pasted the chat-provided base64, a character was likely altered/truncated when copying - re-copy it. (Ignore this warning if you intentionally rotated to your own keystore.)"
+            fi
+            test -s "$keystore" || { echo "::error::Decoded keystore is empty ($diag)"; exit 1; }
             {
               echo "file=$keystore"
               echo "password=$KEYSTORE_PASSWORD"
