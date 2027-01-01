@@ -224,7 +224,15 @@ jobs:
           mkdir -p dist
           out_apk="dist/Ltsebd-${VERSION_NAME}.apk"
           "$build_tools/zipalign" -p -f 4 "$unsigned" "$RUNNER_TEMP/app-aligned.apk"
-          "$build_tools/apksigner" sign \
+          # JKS files start with magic feedfeed; anything else (e.g. an
+          # openssl-exported .p12 secret) is treated as PKCS#12.
+          ks_magic="$(head -c 4 "$KS_FILE" | od -An -tx1 | tr -d ' \n')"
+          ks_type_args=""
+          if [[ "$ks_magic" != "feedfeed" ]]; then
+            ks_type_args="--ks-type PKCS12"
+          fi
+          # shellcheck disable=SC2086 -- intentional word splitting of the flag
+          "$build_tools/apksigner" sign $ks_type_args \
             --ks "$KS_FILE" \
             --ks-key-alias "$KS_ALIAS" \
             --ks-pass "pass:$KS_PASSWORD" \
