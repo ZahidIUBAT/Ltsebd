@@ -121,6 +121,18 @@ jobs:
           restore-keys: |
             tinyasr-engine-${{ env.TINYASR_COMMIT }}-
 
+      - name: Cache bundled speech models
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/models
+          key: bundled-models-v1-${{ hashFiles('scripts/fetch-models.sh') }}
+          restore-keys: |
+            bundled-models-v1-
+
+      - name: Bundle speech models into APK assets (fully offline)
+        shell: bash
+        run: ./scripts/fetch-models.sh --gz-only --to app/src/main/assets/models
+
       - name: Build TinyASR engine (arm64 static library)
         shell: bash
         env:
@@ -314,7 +326,7 @@ jobs:
             echo ""
             echo "Offline voice typing in Bengali, English and German, powered by Telegram's TinyASR (Apache-2.0). Everything runs on-device; audio never leaves the phone."
             echo ""
-            echo "Install the APK, open it once, and let it download the model packs (~104 MB, Wi-Fi recommended). Works standalone, as system voice input (Settings -> System -> Voice input), and as the \"Ltsebd Voice Keyboard\" IME."
+            echo "Install the APK and open it once (models are bundled — no download, fully offline). Works standalone, as system voice input (Settings -> System -> Voice input), and as the \"Ltsebd Voice Keyboard\" IME."
             if [[ "$SIGNING_MODE" == "ephemeral" ]]; then
               echo ""
               echo "**Signing note:** this build was signed with an ephemeral CI key (no KEYSTORE_* secrets are configured in this repository), so it will not install as an update over other builds. Uninstall any previous build first."

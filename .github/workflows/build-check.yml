@@ -126,6 +126,18 @@ jobs:
           restore-keys: |
             tinyasr-engine-${{ env.TINYASR_COMMIT }}-
 
+      - name: Cache bundled speech models
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/models
+          key: bundled-models-v1-${{ hashFiles('scripts/fetch-models.sh') }}
+          restore-keys: |
+            bundled-models-v1-
+
+      - name: Bundle speech models into APK assets (fully offline)
+        shell: bash
+        run: ./scripts/fetch-models.sh --gz-only --to app/src/main/assets/models
+
       - name: Build TinyASR engine (arm64 static library)
         shell: bash
         env:

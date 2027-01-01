@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- RECORD_AUDIO: microphone dictation.
-         INTERNET: model-pack download only (SHA-256 verified); audio and
-         transcripts never leave the device. Remove both if packs are bundled
-         in assets / Play Asset Delivery instead. -->
+    <!-- RECORD_AUDIO only. Model packs are bundled inside the APK assets
+         and unpacked on first launch: this app declares NO INTERNET
+         permission and works fully offline. Audio never leaves the device. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.INTERNET" />
 
     <uses-feature
         android:name="android.hardware.microphone"

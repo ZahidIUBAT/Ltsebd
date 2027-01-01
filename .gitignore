@@ -15,7 +15,9 @@ captures/
 third_party/
 app/src/main/cpp/lib/
 
-# Downloaded speech models (fetched at runtime into filesDir/tinyasr/).
+# Speech models: bundled into APK assets by CI (fetch-models.sh --gz-only),
+# never committed (~108 MB of .gz).
+/app/src/main/assets/models/
 *.tzf
 *.tzf.gz
 *.tpar

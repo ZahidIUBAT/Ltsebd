@@ -59,10 +59,14 @@ printf '%s\n' "$MODELS" | while read -r file sha size; do
         rm -f "$gz"
         exit 1
     fi
-    unpacked="$OUT/${file%.gz}"
-    gzip -dc "$gz" > "$unpacked.part"
-    mv "$unpacked.part" "$unpacked"
-    echo "    verified + unpacked -> $unpacked"
+    if [ "$GZ_ONLY" -eq 1 ]; then
+        echo "    verified (bundled as .gz) -> $gz"
+    else
+        unpacked="$OUT/${file%.gz}"
+        gzip -dc "$gz" > "$unpacked.part"
+        mv "$unpacked.part" "$unpacked"
+        echo "    verified + unpacked -> $unpacked"
+    fi
 done
 
 echo

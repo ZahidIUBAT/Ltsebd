@@ -3,7 +3,8 @@
 Android voice-typing app in **Bengali, English and German**, powered by
 [Telegram's TinyASR](https://github.com/dkaraush/tinyasr) — 100% on-device,
 no cloud, no API key, no per-minute cost. Audio and transcripts never leave
-the phone; the only network use is the one-time model download (~104 MB).
+the phone. The model packs are **bundled inside the APK** and the app has no
+`INTERNET` permission at all — it works fully offline from first launch.
 
 Full research/verification notes live in [`AGENT_HANDOFF.md`](AGENT_HANDOFF.md).
 
@@ -28,14 +29,14 @@ that pack and replays the buffered audio so nothing is lost.
 
 1. **Standalone app** (`MainActivity`) — language chips
    (বাংলা / English / Deutsch / Auto), mic button, editable transcript,
-   Copy / Share / Clear. Prefetches all packs on first launch.
+   Copy / Share / Clear. Unpacks the bundled packs on first launch.
 2. **System voice input** (`VoiceTypingService : RecognitionService`) —
    Settings → System → Voice input; maps `EXTRA_LANGUAGE`
    (`bn-BD`, `en-*`, `de-*`) to a pack and streams partials/results.
 3. **Voice keyboard** (`VoiceKeyboardService : InputMethodService`) —
    minimal bn/en/de/Auto + mic keyboard that commits text into any editor.
 
-## Models (downloaded once into `filesDir/tinyasr/`)
+## Models (bundled in APK assets, unpacked into `filesDir/tinyasr/` on first launch)
 
 | File | Pack | SHA-256 (of the `.gz`) |
 |---|---|---|
@@ -46,9 +47,11 @@ that pack and replays the buffered audio so nothing is lost.
 | `tinylid.bin.gz` | Auto language-ID (optional) | `40237963…9876` |
 | `tinypar.tpar.gz` | Paragraphing (optional) | `cc84c450…da50` |
 
-Downloads are SHA-256-verified and gunzipped atomically (`.part` → rename)
-before the native loader ever sees them — `tinyasr_load_file` does not
-decompress `.gz` files itself. Full hashes live in
+At build time CI fetches the `.gz` packs and SHA-256-verifies them into
+`assets/models/`; at runtime `ModelManager` copies each pack out of the APK,
+re-verifies its SHA-256 and gunzips it atomically (`.part` → rename) before
+the native loader ever sees it — `tinyasr_load_file` does not decompress
+`.gz` files itself. Full hashes live in
 [`Models.kt`](app/src/main/java/com/example/tinyasrvoice/Models.kt).
 
 ## Build
@@ -56,7 +59,8 @@ decompress `.gz` files itself. Full hashes live in
 ### GitHub Actions (the normal path)
 
 - **Build check** (`.github/workflows/build-check.yml`) runs on every push
-  and PR: installs SDK 35 + NDK 27 + CMake 3.22.1, sets up Rust, builds the
+  and PR: installs SDK 35 + NDK 27 + CMake 3.22.1, sets up Rust, bundles the
+  SHA-256-verified model packs into `assets/models/`, builds the
   TinyASR engine with `scripts/build-engine.sh`, generates the Gradle 8.9
   wrapper, assembles a debug APK, verifies its version + all 17 JNI exports,
   and uploads `Ltsebd-<version>-debug.apk` as a workflow artifact.
@@ -73,6 +77,7 @@ CMake 3.22.1, Rust stable (≥ 1.86 era; edition-2024 upstream).
 
 ```bash
 export ANDROID_HOME=/path/to/android-sdk
+./scripts/fetch-models.sh --gz-only --to app/src/main/assets/models  # bundle packs (offline APK)
 ./scripts/build-engine.sh        # Rust → app/src/main/cpp/lib/arm64-v8a/libtinyasr.a
 gradle wrapper --gradle-version 8.9   # once, or use Android Studio
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
@@ -139,7 +144,8 @@ targetSdk 35 · arm64-v8a only · no AndroidX dependencies.
 - Number/zero-count errors and weaker multi-speaker meeting audio are known
   TinyASR weaknesses — hence the editable transcript instead of auto-send.
 - English/German trail Apple Speech slightly (7.8/7.7 vs 7.4/6.8 FLEURS WER).
-- First use downloads ~104 MB; dictation afterwards is fully offline.
+- The APK is ~112 MB because the packs are bundled in assets — the price of
+  true offline use with no `INTERNET` permission.
 - CI compiles and verifies the APK; on-device dictation testing on a real
   arm64 phone (bn/en/de + Auto + IME permission flow) is still TODO.
 

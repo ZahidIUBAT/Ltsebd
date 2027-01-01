@@ -6,25 +6,25 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
 /**
- * Downloads, verifies and unpacks TinyASR model packs into
+ * Unpacks the bundled TinyASR model packs from APK assets into
  * `filesDir/tinyasr/`:
  *
- *   HttpURLConnection download (.gz) -> SHA-256 verify -> GZIP unpack ->
- *   atomic rename `.part` -> final name
+ *   assets/models/<name>.gz -> copy out -> SHA-256 verify ->
+ *   GZIP unpack -> atomic rename `.part` -> final name
  *
- * A corrupt or truncated download therefore never reaches the native loader
- * (a native crash cannot be caught in Java). All functions here block and
- * must be called from a background thread; [VoiceSession] calls them from
- * its engine thread, and `MainActivity` prefetches on its own thread.
+ * The packs ship inside the APK (CI fetches them with
+ * `scripts/fetch-models.sh --gz-only` at build time), so the app needs no
+ * INTERNET permission and works fully offline from the first launch —
+ * including on networks where the model host cannot be resolved.
+ * `tinyasr_load_file` does not decompress `.gz` inputs itself, hence the
+ * explicit gunzip here; a corrupt bundle never reaches the native loader
+ * (a native crash cannot be caught in Java).
  *
- * Audio and transcripts never use the network: INTERNET exists solely for
- * this one-time (~104 MB) model fetch.
+ * All functions block; call from a background/engine thread only.
  */
 class ModelManager(context: Context) {
 
@@ -43,59 +43,58 @@ class ModelManager(context: Context) {
     @Throws(IOException::class)
     fun ensureVad(): File = ensure(ModelCatalog.VAD)
 
-    /** Optional paragraph model; null when it cannot be fetched (recognition still works). */
+    /** Optional paragraph model; null when it cannot be unpacked (recognition still works). */
     fun ensureParaOrNull(): File? = runCatching { ensure(ModelCatalog.PARA) }.getOrNull()
 
     /** Optional language-id model for Auto mode; null when unavailable (Auto falls back to English). */
     fun ensureLidOrNull(): File? = runCatching { ensure(ModelCatalog.LID) }.getOrNull()
 
     /**
-     * Download everything on first launch (3 packs + VAD + optional aux files,
-     * skipping whatever is already present) so no dictation session has to
-     * wait on the network. Reports progress through [onStatus].
+     * Unpack everything on first launch (3 packs + VAD + optional aux files,
+     * skipping whatever is already unpacked). Reports progress via [onStatus].
+     * Extraction of the ~108 MB bundle takes a few seconds once; later
+     * launches find the files already in place and return immediately.
      */
     fun prefetch(onStatus: (String) -> Unit = {}) {
         for (lang in Lang.values()) {
             if (!files.isPackReady(lang)) {
-                onStatus("Downloading ${lang.displayName} model (~${mb(ModelCatalog.PACKS.getValue(lang))} MB)…")
+                onStatus("Preparing ${lang.displayName} model…")
                 ensurePack(lang)
             }
         }
         if (!files.isVadReady()) {
-            onStatus("Downloading voice activity model…")
+            onStatus("Preparing voice activity model…")
             ensureVad()
         }
-        if (!files.para().isFile && ensureParaOrNull() != null) {
-            onStatus("Paragraph model ready.")
+        if (!files.para().isFile) {
+            ensureParaOrNull()
         }
         if (!files.lid().isFile) {
-            onStatus("Downloading auto-language detector…")
+            onStatus("Preparing auto-language detector…")
             ensureLidOrNull()
         }
-        onStatus("Models ready.")
+        onStatus("Models ready — fully offline.")
     }
-
-    private fun mb(file: ModelFile): Int = ((file.compressedBytes + 512 * 1024) / (1024 * 1024)).toInt()
 
     @Throws(IOException::class)
     fun ensure(file: ModelFile): File {
         val dest = File(dir, file.localName)
         if (dest.isFile && dest.length() > 0L) return dest
 
-        val gzFile = File(dir, file.localName + ".gz")
+        val gzPart = File(dir, file.localName + ".gz.part")
         val partFile = File(dir, file.localName + ".part")
-        gzFile.delete()
+        gzPart.delete()
         partFile.delete()
         try {
-            download(ModelCatalog.url(file), gzFile)
-            val actual = sha256Hex(gzFile)
+            copyBundledAsset(file.remoteName, gzPart)
+            val actual = sha256Hex(gzPart)
             if (!actual.equals(file.sha256, ignoreCase = true)) {
                 throw IOException(
-                    "SHA-256 mismatch for ${file.remoteName}: expected ${file.sha256}, got $actual"
+                    "SHA-256 mismatch for bundled ${file.remoteName}: expected ${file.sha256}, got $actual"
                 )
             }
-            gunzip(gzFile, partFile)
-            gzFile.delete()
+            gunzip(gzPart, partFile)
+            gzPart.delete()
             if (!partFile.renameTo(dest)) {
                 // renameTo can fail across some filesystems; fall back to a copy.
                 partFile.copyTo(dest, overwrite = true)
@@ -103,33 +102,27 @@ class ModelManager(context: Context) {
             }
             return dest
         } catch (t: Throwable) {
-            gzFile.delete()
+            gzPart.delete()
             partFile.delete()
             if (t is IOException) throw t
-            throw IOException("Failed to fetch ${file.remoteName}: ${t.message}", t)
+            throw IOException("Failed to unpack bundled ${file.remoteName}: ${t.message}", t)
         }
     }
 
     @Throws(IOException::class)
-    private fun download(url: String, dest: File) {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 30_000
-            readTimeout = 120_000
-            requestMethod = "GET"
-            setRequestProperty("User-Agent", "LtsebdVoice/1.0 (Android; TinyASR model fetch)")
+    private fun copyBundledAsset(remoteName: String, dest: File) {
+        val assetPath = "models/$remoteName"
+        val input: InputStream = try {
+            appContext.assets.open(assetPath)
+        } catch (t: Throwable) {
+            throw IOException(
+                "Bundled model missing from APK assets ($assetPath). " +
+                    "Rebuild after running scripts/fetch-models.sh --gz-only.",
+                t
+            )
         }
-        try {
-            val code = connection.responseCode
-            if (code !in 200..299) {
-                throw IOException("HTTP $code while downloading $url")
-            }
-            val input: InputStream = connection.inputStream
-            FileOutputStream(dest).use { out ->
-                input.use { it.copyTo(out, DEFAULT_BUFFER_SIZE * 4) }
-            }
-        } finally {
-            connection.disconnect()
+        FileOutputStream(dest).use { out ->
+            input.use { it.copyTo(out, DEFAULT_BUFFER_SIZE * 4) }
         }
     }
 
@@ -140,7 +133,8 @@ class ModelManager(context: Context) {
         }
     }
 
-    @Throws(IOException::class)
+    @Throws(IOException::class
+    )
     fun sha256Hex(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         FileInputStream(file).use { input ->

@@ -104,10 +104,8 @@ object ModelCatalog {
         )
     )
 
-    fun url(file: ModelFile): String = BASE_URL + file.remoteName
-
-    /** Total first-run download: 3 packs + VAD ~= 103.85 MB. */
-    val coreDownloadBytes: Long =
+    /** Bundled payload: 3 packs + VAD ~= 103.85 MB as .gz in assets. */
+    val coreBundledBytes: Long =
         PACKS.values.sumOf { it.compressedBytes } + VAD.compressedBytes
 }
 

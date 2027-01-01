@@ -24,9 +24,10 @@ import android.widget.Toast
  * Standalone dictation UI: language chips (বাংলা / English / Deutsch / Auto),
  * microphone toggle, editable transcript with Copy / Share / Clear.
  *
- * On first launch all three model packs are prefetched on a background
- * thread (~104 MB total) so that no dictation session has to download
- * mid-speech. Audio and transcripts never leave the device.
+ * On first launch the bundled model packs are unpacked from APK assets
+ * on a background thread so that no dictation session has to wait on
+ * preparation mid-speech. The app has no INTERNET permission: audio and
+ * transcripts never leave the device.
  *
  * UI is built programmatically (no AndroidX dependency in this app).
  */
@@ -75,7 +76,9 @@ class MainActivity : Activity() {
         }
 
         statusText = TextView(this).apply {
-            text = "Models download once on first use (~104 MB). Audio never leaves this phone."
+            text = "Models are bundled in the app — works fully offline, no internet needed. " +
+                "On Xiaomi/HyperOS, also allow Autostart and set Battery saver to " +
+                "\"No restrictions\" for this app so dictation is not killed in the background."
             textSize = 14f
             setPadding(0, dp(6), 0, dp(6))
         }
@@ -180,7 +183,7 @@ class MainActivity : Activity() {
             } catch (t: Throwable) {
                 runOnUiThread {
                     if (!dictating) {
-                        statusText.text = "Model download failed: ${t.message ?: t.javaClass.simpleName}"
+                        statusText.text = "Model preparation failed: ${t.message ?: t.javaClass.simpleName}"
                     }
                 }
             }

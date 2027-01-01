@@ -330,10 +330,7 @@ class VoiceSession(context: Context, private val callback: Callback) {
     private fun loadPack(lang: Lang) {
         if (modelsHandle != 0L && modelsLang == lang) return
         if (!models.files.isReady(lang)) {
-            callback.onStatus(
-                "Downloading ${lang.displayName} model " +
-                    "(~${ModelCatalog.coreDownloadBytes / (1024 * 1024)} MB first time)…"
-            )
+            callback.onStatus("Preparing ${lang.displayName} model (first launch copies the bundled pack)…")
         } else {
             callback.onStatus("Loading ${lang.displayName} model…")
         }

@@ -186,7 +186,13 @@ JNIEXPORT jlong JNICALL ENGINE(nativeLoad)(JNIEnv *env, jclass clazz, jstring as
         LOGE("tinyasr_load_file failed: %s", err);
         return 0;
     }
-    tinyasr_set_threads(m, big > 0 ? (uint32_t)big : 1);
+    /* Cap at 4: splits beyond the fastest cluster only add sync cost, and
+     * some SoCs report many near-equal cores (e.g. Dimensity 7200 Ultra,
+     * Snapdragon 7s Gen 2 in Redmi-class phones) where pin_to_big_cores
+     * can return 6-8. Upstream guidance is the fastest cluster, <= 4. */
+    uint32_t threads = big > 0 ? (uint32_t)big : 1;
+    if (threads > 4) threads = 4;
+    tinyasr_set_threads(m, threads);
 
     const char *para = get_cstr(env, paraPath);
     if (para != NULL && para[0] != '\0') {
