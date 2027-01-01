@@ -20,7 +20,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioButton
-import android.widget.RadioGroup
+import android.text.InputType
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -44,7 +44,10 @@ class MainActivity : Activity() {
     private lateinit var statusDot: View
     private lateinit var statusText: TextView
     private lateinit var progressBar: ProgressBar
-    private lateinit var chipGroup: RadioGroup
+    private lateinit var radioBn: RadioButton
+    private lateinit var radioEn: RadioButton
+    private lateinit var radioDe: RadioButton
+    private lateinit var radioAuto: RadioButton
     private lateinit var secondPassBox: CheckBox
     private lateinit var micButton: Button
     private lateinit var transcript: EditText
@@ -59,15 +62,17 @@ class MainActivity : Activity() {
     /** Text that existed before dictation started; partials/finals append after it. */
     private var baseText = ""
 
-    private val radioBnId = View.generateViewId()
-    private val radioEnId = View.generateViewId()
-    private val radioDeId = View.generateViewId()
-    private val radioAutoId = View.generateViewId()
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildUi()
         prefetchModels()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Free the resident model pack while backgrounded; it reloads
+        // from assets on the next dictation. Frees ~120 MB native heap.
+        session?.unloadModels()
     }
 
     override fun onDestroy() {
@@ -83,8 +88,8 @@ class MainActivity : Activity() {
         val padding = dp(16)
 
         val title = TextView(this).apply {
-            text = "ltsEBD — Voice Typing (bn · en · de)"
-            textSize = 24f
+            text = "LtsEBD — Voice Typing (bn · en · de)"
+            textSize = 20f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor("#10222E"))
         }
@@ -134,13 +139,28 @@ class MainActivity : Activity() {
         progressParams.setMargins(dp(4), dp(8), dp(4), 0)
         progressBar.layoutParams = progressParams
 
-        chipGroup = RadioGroup(this).apply {
-            orientation = RadioGroup.HORIZONTAL
-            addView(radioButton(radioBnId, Lang.BN.displayName))
-            addView(radioButton(radioEnId, Lang.EN.displayName))
-            addView(radioButton(radioDeId, Lang.DE.displayName))
-            addView(radioButton(radioAutoId, "Auto"))
-            check(radioAutoId)
+        radioBn = radioButton(Lang.BN.displayName)
+        radioEn = radioButton(Lang.EN.displayName)
+        radioDe = radioButton(Lang.DE.displayName)
+        radioAuto = radioButton("Auto")
+        val allRadios = listOf(radioBn, radioEn, radioDe, radioAuto)
+        for (radio in allRadios) {
+            radio.setOnClickListener {
+                for (other in allRadios) {
+                    if (other !== radio) other.isChecked = false
+                }
+            }
+        }
+        radioAuto.isChecked = true
+        val radioRow1 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(radioBn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(radioEn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        val radioRow2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(radioDe, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(radioAuto, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
 
         secondPassBox = CheckBox(this).apply {
@@ -151,7 +171,8 @@ class MainActivity : Activity() {
 
         val languageCard = cardColumn()
         languageCard.addView(sectionLabel("LANGUAGE"))
-        languageCard.addView(chipGroup)
+        languageCard.addView(radioRow1)
+        languageCard.addView(radioRow2)
         languageCard.addView(secondPassBox)
 
         micButton = Button(this).apply {
@@ -173,6 +194,9 @@ class MainActivity : Activity() {
             gravity = Gravity.TOP
             minLines = 6
             textSize = 17f
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setPadding(dp(4), dp(8), dp(4), dp(8))
         }
 
@@ -252,13 +276,19 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun radioButton(id: Int, label: String): RadioButton {
+    private fun radioButton(label: String): RadioButton {
         return RadioButton(this).apply {
-            this.id = id
             text = label
             textSize = 16f
-            setPadding(dp(4), dp(6), dp(12), dp(6))
+            setPadding(dp(4), dp(8), dp(8), dp(8))
         }
+    }
+
+    private fun setRadiosEnabled(enabled: Boolean) {
+        radioBn.isEnabled = enabled
+        radioEn.isEnabled = enabled
+        radioDe.isEnabled = enabled
+        radioAuto.isEnabled = enabled
     }
 
     private fun actionButton(label: String, onClick: () -> Unit): Button {
@@ -274,10 +304,10 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun selectedLang(): Lang? = when (chipGroup.checkedRadioButtonId) {
-        radioBnId -> Lang.BN
-        radioEnId -> Lang.EN
-        radioDeId -> Lang.DE
+    private fun selectedLang(): Lang? = when {
+        radioBn.isChecked -> Lang.BN
+        radioEn.isChecked -> Lang.EN
+        radioDe.isChecked -> Lang.DE
         else -> null // Auto
     }
 
@@ -403,7 +433,7 @@ class MainActivity : Activity() {
                     dictating = true
                     setBusy(false)
                     setListeningUi(true)
-                    chipGroup.isEnabled = false
+                    setRadiosEnabled(false)
                     statusText.text = "Listening (${lang.displayName})…"
                 }
             }
@@ -421,7 +451,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     dictating = false
                     setListeningUi(false)
-                    chipGroup.isEnabled = true
+                    setRadiosEnabled(true)
                     val combined = combine(baseText, text)
                     transcript.setText(combined)
                     transcript.setSelection(combined.length)
@@ -444,7 +474,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     dictating = false
                     setListeningUi(false)
-                    chipGroup.isEnabled = true
+                    setRadiosEnabled(true)
                     statusText.text = message
                     Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                 }
@@ -454,7 +484,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     dictating = false
                     setListeningUi(false)
-                    chipGroup.isEnabled = true
+                    setRadiosEnabled(true)
                     statusText.text = "Stopped."
                 }
             }
@@ -481,7 +511,7 @@ class MainActivity : Activity() {
             return
         }
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("ltsEBD transcript", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("LtsEBD transcript", text))
         Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
     }
 

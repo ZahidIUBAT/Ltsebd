@@ -115,7 +115,7 @@ class VoiceKeyboardService : InputMethodService() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(
                 this,
-                "Grant microphone permission in the ltsEBD app first",
+                "Grant microphone permission in the LtsEBD app first",
                 Toast.LENGTH_LONG
             ).show()
             val intent = Intent(this, MainActivity::class.java).apply {
@@ -151,14 +151,22 @@ class VoiceKeyboardService : InputMethodService() {
                     } else {
                         currentInputConnection?.finishComposingText()
                     }
-                    if (session === engineHolder) session = null
+                    if (session === engineHolder) {
+                        session = null
+                        engineHolder?.release()
+                        engineHolder = null
+                    }
                 }
             }
 
             override fun onError(message: String) {
                 mainHandler.post {
                     setMicUi(recording = false)
-                    if (session === engineHolder) session = null
+                    if (session === engineHolder) {
+                        session = null
+                        engineHolder?.release()
+                        engineHolder = null
+                    }
                     Toast.makeText(this@VoiceKeyboardService, message, Toast.LENGTH_LONG).show()
                 }
             }
@@ -166,7 +174,11 @@ class VoiceKeyboardService : InputMethodService() {
             override fun onStopped() {
                 mainHandler.post {
                     setMicUi(recording = false)
-                    if (session === engineHolder) session = null
+                    if (session === engineHolder) {
+                        session = null
+                        engineHolder?.release()
+                        engineHolder = null
+                    }
                 }
             }
         })

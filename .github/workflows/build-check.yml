@@ -67,7 +67,7 @@ jobs:
             echo "version_code=$version_code"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "### ltsEBD $version_name ($version_code)"
+            echo "### LtsEBD $version_name ($version_code)"
             echo ""
             echo "| Input | Value |"
             echo "|---|---|"
@@ -216,7 +216,7 @@ jobs:
           fi
 
           mkdir -p dist
-          cp "$apk" "dist/ltsEBD-${VERSION_NAME}-debug.apk"
+          cp "$apk" "dist/LtsEBD-${VERSION_NAME}-debug.apk"
           (cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
           {
             echo ""
@@ -232,7 +232,7 @@ jobs:
         with:
           name: ltsebd-debug-apk-${{ steps.version.outputs.version_name }}
           path: |
-            dist/ltsEBD-*-debug.apk
+            dist/LtsEBD-*-debug.apk
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30

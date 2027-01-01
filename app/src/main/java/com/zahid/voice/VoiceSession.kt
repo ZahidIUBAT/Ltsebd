@@ -99,10 +99,10 @@ class VoiceSession(context: Context, private val callback: Callback) {
     private val committed = StringBuilder()
     private var partialText = ""
 
-    private val audioBuffer = ByteArrayOutputStream()
+    private var audioBuffer = ByteArrayOutputStream()
     private var audioTruncated = false
-    private val pushBuffer = ByteArrayOutputStream()
-    private val pendingPrefix = ByteArrayOutputStream()
+    private var pushBuffer = ByteArrayOutputStream()
+    private var pendingPrefix = ByteArrayOutputStream()
     private val readBuf = ByteArray(READ_BYTES)
 
     private class Aborted : Exception()
@@ -158,6 +158,25 @@ class VoiceSession(context: Context, private val callback: Callback) {
         cancelled = true
         stopRequested = true
         recorderRef?.let { runCatching { it.stop() } }
+    }
+
+    /**
+     * Stop any capture and free the resident model pack + tinylid model
+     * (~120 MB native heap), keeping the session object reusable: the next
+     * [start] reloads from assets. Called when the UI is backgrounded.
+     * Safe to call while running: the queued cleanup executes on the engine
+     * thread after the capture loop has finished.
+     */
+    fun unloadModels() {
+        if (released) return
+        cancelled = true
+        stopRequested = true
+        recorderRef?.let { runCatching { it.stop() } }
+        engine.post {
+            freeSession()
+            freeModels()
+            freeLid()
+        }
     }
 
     /** Free native handles and stop the engine thread. The session is unusable afterwards. */
@@ -288,6 +307,10 @@ class VoiceSession(context: Context, private val callback: Callback) {
             if (!improved.isNullOrBlank()) text = improved
         }
         freeSession()
+        // Release captured-audio copies; only the packed model stays resident.
+        audioBuffer = ByteArrayOutputStream()
+        pushBuffer = ByteArrayOutputStream()
+        pendingPrefix = ByteArrayOutputStream()
         isRunning = false
         if (cancelled) callback.onStopped()
         else callback.onFinal(text, sessionLang)

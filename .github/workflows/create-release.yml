@@ -1,6 +1,6 @@
 name: Create Release
 
-# Publishes a signed ltsEBD APK on v* tags (or on manual dispatch with
+# Publishes a signed LtsEBD APK on v* tags (or on manual dispatch with
 # a release_tag input). Signing uses the KEYSTORE_* repository secrets when
 # they are set (base64 keystore in KEYSTORE_FILE, same names as zBook);
 # otherwise an ephemeral per-run key is generated and the APK will NOT
@@ -62,7 +62,7 @@ jobs:
             echo "version_code=$file_code"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "### ltsEBD release $version_name ($file_code)"
+            echo "### LtsEBD release $version_name ($file_code)"
             echo ""
             echo "| Input | Value |"
             echo "|---|---|"
@@ -247,7 +247,7 @@ jobs:
           fi
           build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
           mkdir -p dist
-          out_apk="dist/ltsEBD-${VERSION_NAME}.apk"
+          out_apk="dist/LtsEBD-${VERSION_NAME}.apk"
           "$build_tools/zipalign" -p -f 4 "$unsigned" "$RUNNER_TEMP/app-aligned.apk"
           # JKS files start with magic feedfeed; anything else (e.g. an
           # openssl-exported .p12 secret) is treated as PKCS#12.
@@ -299,7 +299,7 @@ jobs:
         with:
           name: ltsebd-release-apk-${{ steps.version.outputs.version_name }}
           path: |
-            dist/ltsEBD-*.apk
+            dist/LtsEBD-*.apk
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 90
@@ -344,11 +344,11 @@ jobs:
           set -euo pipefail
           ls -la dist
           {
-            echo "ltsEBD $VERSION_NAME"
+            echo "LtsEBD $VERSION_NAME"
             echo ""
             echo "Offline voice typing in Bengali, English and German, powered by Telegram's TinyASR (Apache-2.0). Everything runs on-device; audio never leaves the phone."
             echo ""
-            echo "Install the APK and open it once (models are bundled — no download, fully offline). Works standalone, as system voice input (Settings -> System -> Voice input), and as the \"ltsEBD Keyboard\" IME."
+            echo "Install the APK and open it once (models are bundled — no download, fully offline). Works standalone, as system voice input (Settings -> System -> Voice input), and as the \"LtsEBD Keyboard\" IME."
             if [[ "$SIGNING_MODE" == "ephemeral" ]]; then
               echo ""
               echo "**Signing note:** this build was signed with an ephemeral CI key (no KEYSTORE_* secrets are configured in this repository), so it will not install as an update over other builds. Uninstall any previous build first."
@@ -360,9 +360,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
-          name: ltsEBD ${{ needs.build.outputs.version_name }}
+          name: LtsEBD ${{ needs.build.outputs.version_name }}
           body_path: ${{ runner.temp }}/release-notes.md
           files: |
-            dist/ltsEBD-*.apk
+            dist/LtsEBD-*.apk
             dist/SHA256SUMS.txt
           fail_on_unmatched_files: true

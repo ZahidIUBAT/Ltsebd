@@ -1,4 +1,4 @@
-# ltsEBD — offline bn · en · de voice typing for Android
+# LtsEBD — offline bn · en · de voice typing for Android
 
 Android voice-typing app in **Bengali, English and German**, powered by
 [Telegram's TinyASR](https://github.com/dkaraush/tinyasr) — 100% on-device,
