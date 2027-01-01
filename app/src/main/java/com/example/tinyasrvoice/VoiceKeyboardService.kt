@@ -123,6 +123,10 @@ class VoiceKeyboardService : InputMethodService() {
             return
         }
 
+        // Holder so callbacks (which fire later, on the main thread) can
+        // tell whether they still belong to the current session. A local
+        // `val engine` cannot be referenced inside its own initializer.
+        var engineHolder: VoiceSession? = null
         val engine = VoiceSession(this, object : VoiceSession.Callback {
             override fun onReady(lang: Lang) {
                 mainHandler.post { micButton?.text = "⏹" }
@@ -145,14 +149,14 @@ class VoiceKeyboardService : InputMethodService() {
                     } else {
                         currentInputConnection?.finishComposingText()
                     }
-                    if (session === engine) session = null
+                    if (session === engineHolder) session = null
                 }
             }
 
             override fun onError(message: String) {
                 mainHandler.post {
                     micButton?.text = "🎤"
-                    if (session === engine) session = null
+                    if (session === engineHolder) session = null
                     Toast.makeText(this@VoiceKeyboardService, message, Toast.LENGTH_LONG).show()
                 }
             }
@@ -160,10 +164,11 @@ class VoiceKeyboardService : InputMethodService() {
             override fun onStopped() {
                 mainHandler.post {
                     micButton?.text = "🎤"
-                    if (session === engine) session = null
+                    if (session === engineHolder) session = null
                 }
             }
         })
+        engineHolder = engine
         session = engine
         engine.start(selected)
     }

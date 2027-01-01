@@ -13,11 +13,23 @@ import android.speech.SpeechRecognizer
  * Settings -> System -> Voice input? and serves every app that uses the
  * standard `RecognizerIntent` / `SpeechRecognizer` APIs.
  *
+ * Platform contract (android.speech.RecognitionService, API 35):
+ *  - abstract methods are `onStartListening(Intent, Callback)`,
+ *    `onStopListening(Callback)` and `onCancel(Callback)`;
+ *    `onBind` is final and supplied by the platform.
+ *  - the passed [Callback] is a live object whose methods
+ *    (`readyForSpeech`, `beginningOfSpeech`, `partialResults`, `results`,
+ *    `error`, `endOfSpeech`) may be called from any thread; each declares
+ *    `RemoteException`, so calls are wrapped defensively.
+ *
  * The requested language comes from `RecognizerIntent.EXTRA_LANGUAGE`
  * ("bn-BD" | "en-*" | "de-*"); anything else falls back to English.
- * Partials stream through `Callback.partial`, the final transcript through
- * `Callback.results` + `finish`. All client callbacks are marshalled to
- * the main thread (VoiceSession callbacks arrive on its engine thread).
+ *
+ * NOTE (upstream-recommended attribution): for mic access to be blamed on
+ * the *calling* app, a recognizer should create an attribution context via
+ * `callback.getCallingAttributionSource()` + `Context.createContext(...)`
+ * and build its AudioRecord from it. This app instead relies on its own
+ * RECORD_AUDIO grant (requested in MainActivity); see README limitations.
  *
  * The high-accuracy second pass is disabled here: system voice input must
  * answer promptly, and the full-context pass costs extra seconds on long
@@ -36,10 +48,7 @@ class VoiceTypingService : RecognitionService() {
     @Volatile
     private var finished = false
 
-    // RecognitionService.onBind(...) is final: the platform supplies the
-    // standard RecognizerService binder. Do not override it.
-
-    override fun onStartListening(intent: Intent, callback: Callback) {
+    override fun onStartListening(recognizerIntent: Intent, callback: Callback) {
         session?.let { old ->
             session = null
             old.cancel()
@@ -48,27 +57,21 @@ class VoiceTypingService : RecognitionService() {
         clientCallback = callback
         finished = false
 
-        val lang = Lang.fromLocaleTag(intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
+        val lang = Lang.fromLocaleTag(recognizerIntent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE))
             ?: Lang.EN
 
         val engine = VoiceSession(this, listenerFor(callback))
         engine.secondPass = false
         session = engine
-
-        mainHandler.post {
-            if (clientCallback === callback && !finished) {
-                runCatching { callback.startListening(Bundle()) }
-            }
-        }
         engine.start(lang)
     }
 
-    override fun onStopListening() {
+    override fun onStopListening(callback: Callback) {
         // Client asked to finish: deliver whatever was committed so far.
         session?.stop()
     }
 
-    override fun onCancelListening() {
+    override fun onCancel(callback: Callback) {
         finished = true
         val engine = session
         session = null
@@ -85,6 +88,8 @@ class VoiceTypingService : RecognitionService() {
     }
 
     private fun listenerFor(callback: Callback): VoiceSession.Callback {
+        // Engine-thread only (VoiceSession guarantees the calling thread).
+        var speechBegun = false
         return object : VoiceSession.Callback {
             override fun onReady(lang: Lang) {
                 mainHandler.post {
@@ -98,7 +103,13 @@ class VoiceTypingService : RecognitionService() {
                 if (text.isBlank()) return
                 mainHandler.post {
                     if (clientCallback === callback && !finished) {
-                        runCatching { callback.partial(partialBundle(text)) }
+                        runCatching {
+                            if (!speechBegun) {
+                                speechBegun = true
+                                callback.beginningOfSpeech()
+                            }
+                            callback.partialResults(partialBundle(text))
+                        }
                     }
                 }
             }
@@ -120,13 +131,11 @@ class VoiceTypingService : RecognitionService() {
     private fun deliverFinal(callback: Callback, text: String) {
         if (clientCallback !== callback || finished) return
         finished = true
+        runCatching { callback.endOfSpeech() }
         if (text.isBlank()) {
             runCatching { callback.error(SpeechRecognizer.ERROR_NO_MATCH) }
         } else {
-            runCatching {
-                callback.results(resultsBundle(text))
-                callback.finish()
-            }
+            runCatching { callback.results(resultsBundle(text)) }
         }
         cleanup()
     }
