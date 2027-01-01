@@ -209,7 +209,11 @@ jobs:
           asset_count="$(unzip -l "$apk" | grep -cE 'assets/models/(bn\.tzf\.gz|en-ru-uk\.tzf\.gz|fr-de\.tzf\.gz|silero_vad\.onnx\.gz|tinylid\.bin\.gz|tinypar\.tpar\.gz)' || true)"
           echo "Bundled model assets in APK: $asset_count/6"
           unzip -l "$apk" | grep 'assets/models/' || true
-          [[ "$asset_count" == "6" ]] || { echo "::error::Expected 6 bundled model assets in APK, found $asset_count"; exit 1; }
+          if [[ "$asset_count" != "6" ]]; then
+            listing="$(unzip -l "$apk" | awk 'NR>3 {print $1, $4}' | sort -k1,1nr | head -12 | tr '\n' ';')"
+            echo "::error::Expected 6 bundled model assets in APK, found $asset_count. Largest APK entries: $listing"
+            exit 1
+          fi
 
           mkdir -p dist
           cp "$apk" "dist/ltsEBD-${VERSION_NAME}-debug.apk"
