@@ -13,7 +13,7 @@ import java.util.zip.GZIPInputStream
  * Unpacks the bundled TinyASR model packs from APK assets into
  * `filesDir/tinyasr/`:
  *
- *   assets/models/<name>.gz -> copy out -> SHA-256 verify ->
+ *   assets/models/<name> (aapt decompresses .gz assets) -> copy out ->
  *   GZIP unpack -> atomic rename `.part` -> final name
  *
  * The packs ship inside the APK (CI fetches them with
@@ -86,14 +86,28 @@ class ModelManager(context: Context) {
         gzPart.delete()
         partFile.delete()
         try {
-            copyBundledAsset(file.remoteName, gzPart)
-            val actual = sha256Hex(gzPart)
-            if (!actual.equals(file.sha256, ignoreCase = true)) {
-                throw IOException(
-                    "SHA-256 mismatch for bundled ${file.remoteName}: expected ${file.sha256}, got $actual"
-                )
+            // AAPT2 decompresses .gz assets at packaging time and strips the
+            // suffix, so shipped APKs usually contain the UNPACKED file at
+            // models/<localName>. Accept that first; fall back to a raw .gz
+            // asset (verified + gunzipped here) for other packagings.
+            val unpackedCopied =
+                copyAssetIfPresent("models/${file.localName}", partFile) ||
+                    copyAssetIfPresent(file.localName, partFile)
+            if (!unpackedCopied) {
+                if (copyAssetIfPresent("models/${file.remoteName}", gzPart) ||
+                    copyAssetIfPresent(file.remoteName, gzPart)
+                ) {
+                    val actual = sha256Hex(gzPart)
+                    if (!actual.equals(file.sha256, ignoreCase = true)) {
+                        throw IOException(
+                            "SHA-256 mismatch for bundled ${file.remoteName}: expected ${file.sha256}, got $actual"
+                        )
+                    }
+                    gunzip(gzPart, partFile)
+                } else {
+                    throw missingAssetError(file)
+                }
             }
-            gunzip(gzPart, partFile)
             gzPart.delete()
             if (!partFile.renameTo(dest)) {
                 // renameTo can fail across some filesystems; fall back to a copy.
@@ -109,22 +123,21 @@ class ModelManager(context: Context) {
         }
     }
 
-    @Throws(IOException::class)
-    private fun copyBundledAsset(remoteName: String, dest: File) {
-        val candidates = listOf("models/$remoteName", remoteName)
-        var lastError: Throwable? = null
-        for (assetPath in candidates) {
-            try {
-                val input: InputStream = appContext.assets.open(assetPath)
-                FileOutputStream(dest).use { out ->
-                    input.use { it.copyTo(out, DEFAULT_BUFFER_SIZE * 4) }
-                }
-                return
-            } catch (t: Throwable) {
-                lastError = t
-                dest.delete()
+    /** Copy an asset to [dest]; false when the asset does not exist. */
+    private fun copyAssetIfPresent(assetPath: String, dest: File): Boolean {
+        return try {
+            val input: InputStream = appContext.assets.open(assetPath)
+            FileOutputStream(dest).use { out ->
+                input.use { it.copyTo(out, DEFAULT_BUFFER_SIZE * 4) }
             }
+            dest.isFile && dest.length() > 0L
+        } catch (t: Throwable) {
+            dest.delete()
+            false
         }
+    }
+
+    private fun missingAssetError(file: ModelFile): IOException {
         // Diagnostic: report what the APK actually contains so a packaging
         // problem is obvious from the error alone.
         val listing = mutableListOf<String>()
@@ -138,11 +151,10 @@ class ModelManager(context: Context) {
         } catch (t: Throwable) {
             listing.add("<assets.list(\"models\") failed: ${t.message}>")
         }
-        throw IOException(
-            "Bundled model missing from APK assets ($remoteName). " +
+        return IOException(
+            "Bundled model missing from APK assets (${file.remoteName} / ${file.localName}). " +
                 "APK assets contain: ${listing.joinToString(", ").take(500)}. " +
-                "Rebuild after running scripts/fetch-models.sh --gz-only.",
-            lastError
+                "Rebuild after running scripts/fetch-models.sh --gz-only."
         )
     }
 
