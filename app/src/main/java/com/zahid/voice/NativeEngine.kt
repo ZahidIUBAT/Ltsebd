@@ -1,4 +1,4 @@
-package com.example.tinyasrvoice
+package com.zahid.voice
 
 /**
  * Kotlin side of the original JNI shim in `app/src/main/cpp/tinyasr_jni.c`.

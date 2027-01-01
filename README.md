@@ -1,4 +1,4 @@
-# Ltsebd Voice — offline bn · en · de voice typing for Android
+# ltsEBD — offline bn · en · de voice typing for Android
 
 Android voice-typing app in **Bengali, English and German**, powered by
 [Telegram's TinyASR](https://github.com/dkaraush/tinyasr) — 100% on-device,
@@ -52,7 +52,7 @@ At build time CI fetches the `.gz` packs and SHA-256-verifies them into
 re-verifies its SHA-256 and gunzips it atomically (`.part` → rename) before
 the native loader ever sees it — `tinyasr_load_file` does not decompress
 `.gz` files itself. Full hashes live in
-[`Models.kt`](app/src/main/java/com/example/tinyasrvoice/Models.kt).
+[`Models.kt`](app/src/main/java/com/zahid/voice/Models.kt).
 
 ## Build
 

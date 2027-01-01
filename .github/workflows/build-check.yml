@@ -67,7 +67,7 @@ jobs:
             echo "version_code=$version_code"
           } >> "$GITHUB_OUTPUT"
           {
-            echo "### Ltsebd Voice $version_name ($version_code)"
+            echo "### ltsEBD $version_name ($version_code)"
             echo ""
             echo "| Input | Value |"
             echo "|---|---|"
@@ -202,12 +202,12 @@ jobs:
           unzip -oq "$apk" -d "$check_dir" "lib/arm64-v8a/libtinyasr_engine.so"
           llvm_nm="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           jni_count="$("$llvm_nm" -D "$check_dir/lib/arm64-v8a/libtinyasr_engine.so" \
-            | grep -c ' Java_com_example_tinyasrvoice_NativeEngine_' || true)"
+            | grep -c ' Java_com_zahid_voice_NativeEngine_' || true)"
           echo "JNI exports found: $jni_count (expected 17)"
           [[ "$jni_count" == "17" ]] || { echo "::error::Expected 17 JNI exports, found $jni_count"; exit 1; }
 
           mkdir -p dist
-          cp "$apk" "dist/Ltsebd-${VERSION_NAME}-debug.apk"
+          cp "$apk" "dist/ltsEBD-${VERSION_NAME}-debug.apk"
           (cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
           {
             echo ""
@@ -223,7 +223,7 @@ jobs:
         with:
           name: ltsebd-debug-apk-${{ steps.version.outputs.version_name }}
           path: |
-            dist/Ltsebd-*-debug.apk
+            dist/ltsEBD-*-debug.apk
             dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30

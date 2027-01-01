@@ -16,11 +16,11 @@ fun versionFileValue(index: Int): String? {
 }
 
 android {
-    namespace = "com.example.tinyasrvoice"
+    namespace = "com.zahid.voice"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.tinyasrvoice"
+        applicationId = "com.zahid.voice"
         minSdk = 26
         targetSdk = 35
         versionCode = (findProperty("appVersionCode") as? String)?.toIntOrNull()

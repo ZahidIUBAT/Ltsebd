@@ -1,4 +1,4 @@
-package com.example.tinyasrvoice
+package com.zahid.voice
 
 import android.content.Intent
 import android.os.Bundle

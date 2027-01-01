@@ -1,4 +1,4 @@
-package com.example.tinyasrvoice
+package com.zahid.voice
 
 import android.Manifest
 import android.content.Intent
@@ -113,7 +113,7 @@ class VoiceKeyboardService : InputMethodService() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(
                 this,
-                "Grant microphone permission in the Ltsebd Voice app first",
+                "Grant microphone permission in the ltsEBD app first",
                 Toast.LENGTH_LONG
             ).show()
             val intent = Intent(this, MainActivity::class.java).apply {

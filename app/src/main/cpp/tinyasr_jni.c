@@ -33,9 +33,9 @@
 #define TAG "tinyasr_engine"
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
-/* JNI exports: ENGINE(x) expands to Java_com_example_tinyasrvoice_NativeEngine_x.
+/* JNI exports: ENGINE(x) expands to Java_com_zahid_voice_NativeEngine_x.
  * (A plain #define ENGINE "Java_..." prefix cannot be token-concatenated in C.) */
-#define ENGINE(name) Java_com_example_tinyasrvoice_NativeEngine_##name
+#define ENGINE(name) Java_com_zahid_voice_NativeEngine_##name
 
 /* ---------------------------------------------------------------- helpers */
 

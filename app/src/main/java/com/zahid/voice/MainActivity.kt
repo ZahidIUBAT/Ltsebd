@@ -1,4 +1,4 @@
-package com.example.tinyasrvoice
+package com.zahid.voice
 
 import android.Manifest
 import android.app.Activity
@@ -70,7 +70,7 @@ class MainActivity : Activity() {
         val padding = dp(16)
 
         val title = TextView(this).apply {
-            text = "Voice Typing — bn · en · de"
+            text = "ltsEBD — Voice Typing (bn · en · de)"
             textSize = 22f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
         }
@@ -303,7 +303,7 @@ class MainActivity : Activity() {
             return
         }
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("Ltsebd Voice transcript", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("ltsEBD transcript", text))
         Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
     }
 
