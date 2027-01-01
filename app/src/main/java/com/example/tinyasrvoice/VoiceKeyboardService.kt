@@ -1,0 +1,184 @@
+package com.example.tinyasrvoice
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.Toast
+import android.inputmethodservice.InputMethodService
+
+/**
+ * Minimal voice-only keyboard (`InputMethodService`): one button per
+ * language (বাংলা / English / Deutsch), an Auto (tinylid) button and a
+ * microphone toggle. Live partials are shown as composing text; the final
+ * transcript is committed with `commitText`.
+ *
+ * IMEs cannot request the microphone permission themselves, so when
+ * RECORD_AUDIO is missing the user is sent to MainActivity to grant it
+ * (Android 13-15 require exactly this user-grant activity flow).
+ */
+class VoiceKeyboardService : InputMethodService() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var session: VoiceSession? = null
+
+    /** null = Auto (tinylid). */
+    private var selected: Lang? = null
+
+    private var micButton: Button? = null
+    private val langButtons = mutableListOf<Pair<Button, Lang?>>()
+
+    override fun onCreateInputView(): View {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val pad = dp(6)
+            setPadding(pad, pad, pad, pad)
+        }
+
+        fun langButton(label: String, lang: Lang?): Button {
+            val button = Button(this).apply {
+                text = label
+                textSize = 15f
+                setOnClickListener {
+                    selected = lang
+                    refreshButtons()
+                }
+            }
+            val params = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            val margin = dp(3)
+            params.setMargins(margin, 0, margin, 0)
+            button.layoutParams = params
+            langButtons.add(button to lang)
+            root.addView(button)
+            return button
+        }
+
+        langButton("Auto", null)
+        langButton(Lang.BN.displayName, Lang.BN)
+        langButton("EN", Lang.EN)
+        langButton("DE", Lang.DE)
+
+        micButton = Button(this).apply {
+            text = "🎤"
+            textSize = 18f
+            setOnClickListener { toggleMic() }
+        }
+        val micParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f)
+        val micMargin = dp(3)
+        micParams.setMargins(micMargin, 0, micMargin, 0)
+        micButton?.layoutParams = micParams
+        root.addView(micButton)
+
+        refreshButtons()
+        return root
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        refreshButtons()
+    }
+
+    override fun onFinishInput() {
+        // Keyboard hidden mid-dictation: finish and commit what we have.
+        session?.stop()
+        super.onFinishInput()
+    }
+
+    override fun onDestroy() {
+        session?.release()
+        session = null
+        super.onDestroy()
+    }
+
+    private fun toggleMic() {
+        val current = session
+        if (current != null && current.isRunning) {
+            current.stop()
+        } else {
+            startDictation()
+        }
+    }
+
+    private fun startDictation() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(
+                this,
+                "Grant microphone permission in the Ltsebd Voice app first",
+                Toast.LENGTH_LONG
+            ).show()
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            startActivity(intent)
+            return
+        }
+
+        val engine = VoiceSession(this, object : VoiceSession.Callback {
+            override fun onReady(lang: Lang) {
+                mainHandler.post { micButton?.text = "⏹" }
+            }
+
+            override fun onPartial(text: String) {
+                mainHandler.post {
+                    currentInputConnection?.setComposingText(text, 1)
+                }
+            }
+
+            override fun onFinal(text: String, lang: Lang) {
+                mainHandler.post {
+                    micButton?.text = "🎤"
+                    if (text.isNotBlank()) {
+                        currentInputConnection?.apply {
+                            commitText(text, 1)
+                            finishComposingText()
+                        }
+                    } else {
+                        currentInputConnection?.finishComposingText()
+                    }
+                    if (session === engine) session = null
+                }
+            }
+
+            override fun onError(message: String) {
+                mainHandler.post {
+                    micButton?.text = "🎤"
+                    if (session === engine) session = null
+                    Toast.makeText(this@VoiceKeyboardService, message, Toast.LENGTH_LONG).show()
+                }
+            }
+
+            override fun onStopped() {
+                mainHandler.post {
+                    micButton?.text = "🎤"
+                    if (session === engine) session = null
+                }
+            }
+        })
+        session = engine
+        engine.start(selected)
+    }
+
+    private fun refreshButtons() {
+        for ((button, lang) in langButtons) {
+            val isSelected = lang == selected
+            button.setBackgroundColor(if (isSelected) SELECTED_COLOR else Color.TRANSPARENT)
+            button.setTextColor(if (isSelected) Color.BLACK else Color.DKGRAY)
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    companion object {
+        private val SELECTED_COLOR = Color.parseColor("#B3D1FF")
+    }
+}

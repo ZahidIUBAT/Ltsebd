@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- RECORD_AUDIO: microphone dictation.
+         INTERNET: model-pack download only (SHA-256 verified); audio and
+         transcripts never leave the device. Remove both if packs are bundled
+         in assets / Play Asset Delivery instead. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="true" />
+
+    <application
+        android:allowBackup="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.TinyAsrVoice">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="keyboardHidden|orientation|screenSize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- System-wide voice input: Settings -> System -> Voice input.
+             android:permission="RECORD_AUDIO" is required by the platform so
+             the RecognizerService can only be driven by callers that hold the
+             microphone permission. -->
+        <service
+            android:name=".VoiceTypingService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.RECORD_AUDIO">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.speech"
+                android:resource="@array/recognizer" />
+        </service>
+
+        <!-- Minimal voice keyboard (IME): language buttons + mic button. -->
+        <service
+            android:name=".VoiceKeyboardService"
+            android:exported="true"
+            android:label="@string/keyboard_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.imethod"
+                android:resource="@xml/method" />
+        </service>
+
+    </application>
+</manifest>

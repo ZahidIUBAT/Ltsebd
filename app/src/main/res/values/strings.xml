@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ltsebd Voice</string>
+    <string name="keyboard_label">Ltsebd Voice Keyboard</string>
+
+    <string name="lang_bn">বাংলা</string>
+    <string name="lang_en">English</string>
+    <string name="lang_de">Deutsch</string>
+
+    <!-- Locales advertised to the system voice-input picker
+         (RecognitionService meta-data "android.speech"). -->
+    <string-array name="recognizer">
+        <item>bn-BD</item>
+        <item>en-US</item>
+        <item>de-DE</item>
+    </string-array>
+</resources>

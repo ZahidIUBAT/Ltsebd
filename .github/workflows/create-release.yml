@@ -1,0 +1,326 @@
+name: Create Release
+
+# Publishes a signed Ltsebd Voice APK on v* tags (or on manual dispatch with
+# a release_tag input). Signing uses the KEYSTORE_* repository secrets when
+# they are set (base64 keystore in KEYSTORE_FILE, same names as zBook);
+# otherwise an ephemeral per-run key is generated and the APK will NOT
+# install as an update over other builds - see README "Signing releases".
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'vx.y.z'
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  GRADLE_VERSION: '8.9'
+  NDK_VERSION: '27.0.12077973'
+  CMAKE_VERSION: '3.22.1'
+  TINYASR_COMMIT: '388ffb2eb7d3ba39d9c6b39272f2d6a47b1dc454'
+
+jobs:
+  build:
+    name: Build signed release APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version_name: ${{ steps.version.outputs.version_name }}
+      signing_mode: ${{ steps.signing.outputs.mode }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          file_code="$(sed -n '2{s/\r$//;p;}' BUILD_VERSION.txt | xargs)"
+          tag="${INPUT_TAG:-}"
+          if [[ -z "$tag" && "${GITHUB_REF_TYPE:-}" == "tag" ]]; then
+            tag="$GITHUB_REF_NAME"
+          fi
+          version_name="${tag#v}"
+          [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+            || { echo "::error::Bad release version '$version_name' (expected vx.y.z)"; exit 1; }
+          [[ "$file_code" =~ ^[0-9]+$ ]] || { echo "::error::Bad version code '$file_code'"; exit 1; }
+          {
+            echo "version_name=$version_name"
+            echo "version_code=$file_code"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Ltsebd Voice release $version_name ($file_code)"
+            echo ""
+            echo "| Input | Value |"
+            echo "|---|---|"
+            echo "| Tag | \`$tag\` |"
+            echo "| BUILD_VERSION.txt code | \`$file_code\` |"
+            echo "| Commit | \`$GITHUB_SHA\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ env.GRADLE_VERSION }}
+          cache-read-only: false
+
+      - name: Install Android SDK platform, NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ]; then
+            echo "sdkmanager missing; installing command-line tools"
+            curl -fsSL -o /tmp/cmdline-tools.zip \
+              https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            mkdir -p "$sdk/cmdline-tools"
+            unzip -q /tmp/cmdline-tools.zip -d "$sdk/cmdline-tools"
+            rm -rf "$sdk/cmdline-tools/latest"
+            mv "$sdk/cmdline-tools/cmdline-tools" "$sdk/cmdline-tools/latest"
+          fi
+          SDKMANAGER="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$sdk/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "$sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" \
+            "ndk;$NDK_VERSION" "cmake;$CMAKE_VERSION"
+          test -x "$sdk/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          test -d "$sdk/cmake/$CMAKE_VERSION"
+
+      - name: Set up Rust (aarch64-linux-android)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache TinyASR engine build
+        uses: actions/cache@v4
+        with:
+          path: third_party/tinyasr/target
+          key: tinyasr-engine-${{ env.TINYASR_COMMIT }}-${{ hashFiles('scripts/build-engine.sh') }}
+          restore-keys: |
+            tinyasr-engine-${{ env.TINYASR_COMMIT }}-
+
+      - name: Build TinyASR engine (arm64 static library)
+        shell: bash
+        env:
+          TINYASR_COMMIT: ${{ env.TINYASR_COMMIT }}
+        run: ./scripts/build-engine.sh
+
+      - name: Generate Gradle wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle wrapper --gradle-version "$GRADLE_VERSION" --distribution-type bin
+          chmod +x gradlew
+          ./gradlew --version
+
+      - name: Prepare signing key
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_FILE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${KEYSTORE_B64:-}" ]]; then
+            keystore="$RUNNER_TEMP/release.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$keystore"
+            test -s "$keystore" || { echo "::error::Decoded keystore is empty"; exit 1; }
+            {
+              echo "file=$keystore"
+              echo "password=$KEYSTORE_PASSWORD"
+              echo "alias=$KEY_ALIAS"
+              echo "key_password=$KEY_PASSWORD"
+              echo "mode=secret"
+            } >> "$GITHUB_OUTPUT"
+            echo "Using KEYSTORE_* repository secrets."
+          else
+            keystore="$RUNNER_TEMP/ltsebd-ephemeral.jks"
+            keytool -genkeypair -keystore "$keystore" -alias ltsebd \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass ltsebdci -keypass ltsebdci \
+              -dname "CN=Ltsebd CI Ephemeral" >/dev/null 2>&1
+            {
+              echo "file=$keystore"
+              echo "password=ltsebdci"
+              echo "alias=ltsebd"
+              echo "key_password=ltsebdci"
+              echo "mode=ephemeral"
+            } >> "$GITHUB_OUTPUT"
+            echo "::warning::No KEYSTORE_* secrets configured: signed with an ephemeral per-run key. This APK will not install as an update over other builds. See README 'Signing releases'."
+          fi
+
+      - name: Assemble release APK (unsigned)
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/gradle.log"
+          set +e
+          ./gradlew --no-daemon --stacktrace --console=plain \
+            -PappVersionName="$VERSION_NAME" \
+            -PappVersionCode="$VERSION_CODE" \
+            assembleRelease 2>&1 | tee "$log"
+          status=${PIPESTATUS[0]}
+          set -e
+          cp "$log" build.log || true
+          if [[ "$status" -ne 0 ]]; then
+            {
+              echo "== compiler errors =="
+              grep -E '^e: |error:|Error:|Execution failed for task' "$log" | head -40 || true
+              echo "== what went wrong =="
+              awk '/What went wrong/{flag=1} flag{print} /^\* Try:/{flag=0}' "$log" | head -40 || true
+            } | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' > "$RUNNER_TEMP/tail.txt"
+            echo "::error::Gradle exited with $status%0A$(cat "$RUNNER_TEMP/tail.txt")"
+            exit "$status"
+          fi
+
+      - name: Align, sign and verify APK
+        shell: bash
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          KS_FILE: ${{ steps.signing.outputs.file }}
+          KS_PASSWORD: ${{ steps.signing.outputs.password }}
+          KS_ALIAS: ${{ steps.signing.outputs.alias }}
+          KS_KEY_PASSWORD: ${{ steps.signing.outputs.key_password }}
+        run: |
+          set -euo pipefail
+          unsigned=""
+          for candidate in app/build/outputs/apk/release/*-unsigned.apk app/build/outputs/apk/release/app-release.apk; do
+            if [ -f "$candidate" ]; then unsigned="$candidate"; break; fi
+          done
+          if [ -z "$unsigned" ]; then
+            echo "::error::Unsigned release APK not found"
+            ls -R app/build/outputs/apk
+            exit 1
+          fi
+          build_tools="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)"
+          mkdir -p dist
+          out_apk="dist/Ltsebd-${VERSION_NAME}.apk"
+          "$build_tools/zipalign" -p -f 4 "$unsigned" "$RUNNER_TEMP/app-aligned.apk"
+          "$build_tools/apksigner" sign \
+            --ks "$KS_FILE" \
+            --ks-key-alias "$KS_ALIAS" \
+            --ks-pass "pass:$KS_PASSWORD" \
+            --key-pass "pass:$KS_KEY_PASSWORD" \
+            --out "$out_apk" \
+            "$RUNNER_TEMP/app-aligned.apk"
+          "$build_tools/apksigner" verify --verbose --print-certs "$out_apk"
+          # Refuse to publish a debug-signed build.
+          if "$build_tools/apksigner" verify --print-certs "$out_apk" | grep -q "CN=Android Debug"; then
+            echo "::error::Refusing to publish a debug-signed APK"
+            exit 1
+          fi
+          "$build_tools/zipalign" -c -v 4 "$out_apk"
+
+          aapt="$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -name aapt -type f | sort -V | tail -1)"
+          badging="$("$aapt" dump badging "$out_apk")"
+          grep -q "versionName='${VERSION_NAME}'" <<< "$badging" \
+            || { echo "::error::versionName mismatch (expected $VERSION_NAME)"; exit 1; }
+          grep -q "versionCode='${VERSION_CODE}'" <<< "$badging" \
+            || { echo "::error::versionCode mismatch (expected $VERSION_CODE)"; exit 1; }
+          (cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Clean up keystore material
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/ltsebd-ephemeral.jks" "$RUNNER_TEMP/app-aligned.apk"
+
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ltsebd-release-apk-${{ steps.version.outputs.version_name }}
+          path: |
+            dist/Ltsebd-*.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-build-log
+          path: build.log
+          if-no-files-found: ignore
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Create tag for manual trigger
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          git tag "${{ github.event.inputs.release_tag }}"
+          git push origin "${{ github.event.inputs.release_tag }}"
+
+      - name: Download release APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ltsebd-release-apk-${{ needs.build.outputs.version_name }}
+          path: dist
+
+      - name: Prepare release notes
+        shell: bash
+        env:
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          SIGNING_MODE: ${{ needs.build.outputs.signing_mode }}
+        run: |
+          set -euo pipefail
+          ls -la dist
+          {
+            echo "Ltsebd Voice $VERSION_NAME"
+            echo ""
+            echo "Offline voice typing in Bengali, English and German, powered by Telegram's TinyASR (Apache-2.0). Everything runs on-device; audio never leaves the phone."
+            echo ""
+            echo "Install the APK, open it once, and let it download the model packs (~104 MB, Wi-Fi recommended). Works standalone, as system voice input (Settings -> System -> Voice input), and as the \"Ltsebd Voice Keyboard\" IME."
+            if [[ "$SIGNING_MODE" == "ephemeral" ]]; then
+              echo ""
+              echo "**Signing note:** this build was signed with an ephemeral CI key (no KEYSTORE_* secrets are configured in this repository), so it will not install as an update over other builds. Uninstall any previous build first."
+            fi
+          } > "$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md"
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.release_tag || github.ref_name }}
+          name: Ltsebd Voice ${{ needs.build.outputs.version_name }}
+          body_path: ${{ runner.temp }}/release-notes.md
+          files: |
+            dist/Ltsebd-*.apk
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: true

@@ -1,0 +1,24 @@
+# Gradle / Android
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+captures/
+*.apk
+*.aab
+*.hprof
+.DS_Store
+
+# Native engine: built by scripts/build-engine.sh (CI or locally), not committed.
+third_party/
+app/src/main/cpp/lib/
+
+# Downloaded speech models (fetched at runtime into filesDir/tinyasr/).
+*.tzf
+*.tzf.gz
+*.tpar
+*.onnx
+*.bin.gz
+models/
