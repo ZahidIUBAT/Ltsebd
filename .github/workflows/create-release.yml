@@ -278,6 +278,11 @@ jobs:
             || { echo "::error::versionName mismatch (expected $VERSION_NAME)"; exit 1; }
           grep -q "versionCode='${VERSION_CODE}'" <<< "$badging" \
             || { echo "::error::versionCode mismatch (expected $VERSION_CODE)"; exit 1; }
+          asset_count="$(unzip -l "$out_apk" | grep -cE 'assets/models/(bn\.tzf\.gz|en-ru-uk\.tzf\.gz|fr-de\.tzf\.gz|silero_vad\.onnx\.gz|tinylid\.bin\.gz|tinypar\.tpar\.gz)' || true)"
+          echo "Bundled model assets in APK: $asset_count/6"
+          unzip -l "$out_apk" | grep 'assets/models/' || true
+          [[ "$asset_count" == "6" ]] || { echo "::error::Expected 6 bundled model assets in APK, found $asset_count"; exit 1; }
+
           (cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
       - name: Clean up keystore material

@@ -111,19 +111,39 @@ class ModelManager(context: Context) {
 
     @Throws(IOException::class)
     private fun copyBundledAsset(remoteName: String, dest: File) {
-        val assetPath = "models/$remoteName"
-        val input: InputStream = try {
-            appContext.assets.open(assetPath)
+        val candidates = listOf("models/$remoteName", remoteName)
+        var lastError: Throwable? = null
+        for (assetPath in candidates) {
+            try {
+                val input: InputStream = appContext.assets.open(assetPath)
+                FileOutputStream(dest).use { out ->
+                    input.use { it.copyTo(out, DEFAULT_BUFFER_SIZE * 4) }
+                }
+                return
+            } catch (t: Throwable) {
+                lastError = t
+                dest.delete()
+            }
+        }
+        // Diagnostic: report what the APK actually contains so a packaging
+        // problem is obvious from the error alone.
+        val listing = mutableListOf<String>()
+        try {
+            appContext.assets.list("")?.forEach { listing.add(it) }
         } catch (t: Throwable) {
-            throw IOException(
-                "Bundled model missing from APK assets ($assetPath). " +
-                    "Rebuild after running scripts/fetch-models.sh --gz-only.",
-                t
-            )
+            listing.add("<assets.list(\"\") failed: ${t.message}>")
         }
-        FileOutputStream(dest).use { out ->
-            input.use { it.copyTo(out, DEFAULT_BUFFER_SIZE * 4) }
+        try {
+            appContext.assets.list("models")?.forEach { listing.add("models/$it") }
+        } catch (t: Throwable) {
+            listing.add("<assets.list(\"models\") failed: ${t.message}>")
         }
+        throw IOException(
+            "Bundled model missing from APK assets ($remoteName). " +
+                "APK assets contain: ${listing.joinToString(", ").take(500)}. " +
+                "Rebuild after running scripts/fetch-models.sh --gz-only.",
+            lastError
+        )
     }
 
     @Throws(IOException::class)

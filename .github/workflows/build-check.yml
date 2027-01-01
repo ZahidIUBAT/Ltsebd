@@ -206,6 +206,11 @@ jobs:
           echo "JNI exports found: $jni_count (expected 17)"
           [[ "$jni_count" == "17" ]] || { echo "::error::Expected 17 JNI exports, found $jni_count"; exit 1; }
 
+          asset_count="$(unzip -l "$apk" | grep -cE 'assets/models/(bn\.tzf\.gz|en-ru-uk\.tzf\.gz|fr-de\.tzf\.gz|silero_vad\.onnx\.gz|tinylid\.bin\.gz|tinypar\.tpar\.gz)' || true)"
+          echo "Bundled model assets in APK: $asset_count/6"
+          unzip -l "$apk" | grep 'assets/models/' || true
+          [[ "$asset_count" == "6" ]] || { echo "::error::Expected 6 bundled model assets in APK, found $asset_count"; exit 1; }
+
           mkdir -p dist
           cp "$apk" "dist/ltsEBD-${VERSION_NAME}-debug.apk"
           (cd dist && sha256sum ./*.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)

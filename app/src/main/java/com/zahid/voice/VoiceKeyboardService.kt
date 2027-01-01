@@ -71,6 +71,8 @@ class VoiceKeyboardService : InputMethodService() {
         micButton = Button(this).apply {
             text = "🎤"
             textSize = 18f
+            setTextColor(Color.WHITE)
+            setBackgroundResource(R.drawable.bg_primary_button)
             setOnClickListener { toggleMic() }
         }
         val micParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f)
@@ -129,7 +131,7 @@ class VoiceKeyboardService : InputMethodService() {
         var engineHolder: VoiceSession? = null
         val engine = VoiceSession(this, object : VoiceSession.Callback {
             override fun onReady(lang: Lang) {
-                mainHandler.post { micButton?.text = "⏹" }
+                mainHandler.post { setMicUi(recording = true) }
             }
 
             override fun onPartial(text: String) {
@@ -140,7 +142,7 @@ class VoiceKeyboardService : InputMethodService() {
 
             override fun onFinal(text: String, lang: Lang) {
                 mainHandler.post {
-                    micButton?.text = "🎤"
+                    setMicUi(recording = false)
                     if (text.isNotBlank()) {
                         currentInputConnection?.apply {
                             commitText(text, 1)
@@ -155,7 +157,7 @@ class VoiceKeyboardService : InputMethodService() {
 
             override fun onError(message: String) {
                 mainHandler.post {
-                    micButton?.text = "🎤"
+                    setMicUi(recording = false)
                     if (session === engineHolder) session = null
                     Toast.makeText(this@VoiceKeyboardService, message, Toast.LENGTH_LONG).show()
                 }
@@ -163,7 +165,7 @@ class VoiceKeyboardService : InputMethodService() {
 
             override fun onStopped() {
                 mainHandler.post {
-                    micButton?.text = "🎤"
+                    setMicUi(recording = false)
                     if (session === engineHolder) session = null
                 }
             }
@@ -176,14 +178,21 @@ class VoiceKeyboardService : InputMethodService() {
     private fun refreshButtons() {
         for ((button, lang) in langButtons) {
             val isSelected = lang == selected
-            button.setBackgroundColor(if (isSelected) SELECTED_COLOR else Color.TRANSPARENT)
-            button.setTextColor(if (isSelected) Color.BLACK else Color.DKGRAY)
+            button.setBackgroundResource(
+                if (isSelected) R.drawable.bg_chip_selected else R.drawable.bg_chip
+            )
+            button.setTextColor(if (isSelected) Color.parseColor("#0B4A3C") else Color.DKGRAY)
         }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    companion object {
-        private val SELECTED_COLOR = Color.parseColor("#B3D1FF")
+    private fun setMicUi(recording: Boolean) {
+        micButton?.apply {
+            text = if (recording) "⏹" else "🎤"
+            setBackgroundResource(
+                if (recording) R.drawable.bg_stop_button else R.drawable.bg_primary_button
+            )
+        }
     }
 }

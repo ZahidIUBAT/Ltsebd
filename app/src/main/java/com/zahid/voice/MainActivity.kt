@@ -1,12 +1,16 @@
 package com.zahid.voice
 
 import android.Manifest
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -14,6 +18,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
@@ -30,14 +35,21 @@ import android.widget.Toast
  * transcripts never leave the device.
  *
  * UI is built programmatically (no AndroidX dependency in this app).
+ * Motion: the status dot pulses while dictating, a progress bar shows
+ * while models prepare, and the mic button swaps icon/color between
+ * Start (teal + mic) and Stop (red + stop) states.
  */
 class MainActivity : Activity() {
 
+    private lateinit var statusDot: View
     private lateinit var statusText: TextView
+    private lateinit var progressBar: ProgressBar
     private lateinit var chipGroup: RadioGroup
     private lateinit var secondPassBox: CheckBox
     private lateinit var micButton: Button
     private lateinit var transcript: EditText
+
+    private var pulseSet: AnimatorSet? = null
 
     private var session: VoiceSession? = null
 
@@ -59,6 +71,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        stopPulse()
         session?.release()
         session = null
         super.onDestroy()
@@ -71,17 +84,55 @@ class MainActivity : Activity() {
 
         val title = TextView(this).apply {
             text = "ltsEBD — Voice Typing (bn · en · de)"
-            textSize = 22f
+            textSize = 24f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor("#10222E"))
         }
+
+        statusDot = View(this).apply {
+            setBackgroundResource(R.drawable.bg_dot)
+        }
+        val dotParams = LinearLayout.LayoutParams(dp(12), dp(12))
+        dotParams.gravity = Gravity.CENTER_VERTICAL
+        statusDot.layoutParams = dotParams
 
         statusText = TextView(this).apply {
             text = "Models are bundled in the app — works fully offline, no internet needed. " +
                 "On Xiaomi/HyperOS, also allow Autostart and set Battery saver to " +
                 "\"No restrictions\" for this app so dictation is not killed in the background."
             textSize = 14f
-            setPadding(0, dp(6), 0, dp(6))
+            setTextColor(Color.parseColor("#24404A"))
         }
+        val statusTextParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        statusTextParams.setMargins(dp(10), 0, 0, 0)
+        statusText.layoutParams = statusTextParams
+
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.bg_status_pill)
+            val p = dp(12)
+            setPadding(p, dp(10), p, dp(10))
+            addView(statusDot)
+            addView(statusText)
+        }
+        val statusCardParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        statusCardParams.setMargins(0, dp(10), 0, 0)
+        statusCard.layoutParams = statusCardParams
+
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = true
+            visibility = View.GONE
+        }
+        val progressParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        progressParams.setMargins(dp(4), dp(8), dp(4), 0)
+        progressBar.layoutParams = progressParams
 
         chipGroup = RadioGroup(this).apply {
             orientation = RadioGroup.HORIZONTAL
@@ -94,21 +145,43 @@ class MainActivity : Activity() {
 
         secondPassBox = CheckBox(this).apply {
             text = "High-accuracy second pass (slower, uses more battery)"
+            textSize = 14f
             isChecked = true
         }
 
+        val languageCard = cardColumn()
+        languageCard.addView(sectionLabel("LANGUAGE"))
+        languageCard.addView(chipGroup)
+        languageCard.addView(secondPassBox)
+
         micButton = Button(this).apply {
-            text = "🎤 Start dictation"
             textSize = 18f
+            setTextColor(Color.WHITE)
             setOnClickListener { toggleMic() }
+            elevation = dp(3).toFloat()
+            compoundDrawablePadding = dp(10)
         }
+        val micParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(58)
+        )
+        micParams.setMargins(0, dp(14), 0, 0)
+        micButton.layoutParams = micParams
 
         transcript = EditText(this).apply {
             hint = "Your transcript appears here — you can edit it before copying or sharing."
             gravity = Gravity.TOP
             minLines = 6
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            textSize = 17f
+            setPadding(dp(4), dp(8), dp(4), dp(8))
         }
+
+        val transcriptCard = cardColumn()
+        transcriptCard.addView(sectionLabel("TRANSCRIPT"))
+        transcriptCard.addView(transcript, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
 
         val copyButton = actionButton("Copy") { copyTranscript() }
         val shareButton = actionButton("Share") { shareTranscript() }
@@ -118,6 +191,12 @@ class MainActivity : Activity() {
         }
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            val actionsParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            actionsParams.setMargins(0, dp(10), 0, 0)
+            layoutParams = actionsParams
             addView(copyButton)
             addView(shareButton)
             addView(clearButton)
@@ -127,19 +206,50 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(padding, padding, padding, padding)
             addView(title)
-            addView(statusText)
-            addView(chipGroup)
-            addView(secondPassBox)
+            addView(statusCard)
+            addView(progressBar)
+            addView(withTopMargin(languageCard, dp(12)))
             addView(micButton)
-            addView(transcript, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
+            addView(withTopMargin(transcriptCard, dp(12)))
             addView(actions)
         }
 
-        val scroll = ScrollView(this).apply { addView(column) }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(Color.parseColor("#EEF3F5"))
+            addView(column)
+        }
         setContentView(scroll)
+        setListeningUi(false)
+    }
+
+    private fun cardColumn(): LinearLayout {
+        val p = dp(16)
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_card)
+            setPadding(p, dp(12), p, dp(12))
+            elevation = dp(1).toFloat()
+        }
+    }
+
+    private fun withTopMargin(view: View, top: Int): LinearLayout.LayoutParams {
+        val params = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        params.setMargins(0, top, 0, 0)
+        view.layoutParams = params
+        return params
+    }
+
+    private fun sectionLabel(text: String): TextView {
+        return TextView(this).apply {
+            this.text = text
+            textSize = 12f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor("#7A8A96"))
+            setPadding(0, 0, 0, dp(6))
+        }
     }
 
     private fun radioButton(id: Int, label: String): RadioButton {
@@ -147,6 +257,7 @@ class MainActivity : Activity() {
             this.id = id
             text = label
             textSize = 16f
+            setPadding(dp(4), dp(6), dp(12), dp(6))
         }
     }
 
@@ -170,6 +281,62 @@ class MainActivity : Activity() {
         else -> null // Auto
     }
 
+    // ------------------------------------------------------------ motion/state
+
+    private fun setBusy(busy: Boolean) {
+        progressBar.visibility = if (busy) View.VISIBLE else View.GONE
+    }
+
+    private fun setMicIcon(stop: Boolean) {
+        val drawable = getDrawable(if (stop) R.drawable.ic_stop_white else R.drawable.ic_mic_white)
+        if (drawable != null) {
+            micButton.setCompoundDrawablesWithIntrinsicBounds(drawable, null, null, null)
+        }
+    }
+
+    private fun setListeningUi(listening: Boolean) {
+        if (listening) {
+            micButton.text = "Stop"
+            micButton.setBackgroundResource(R.drawable.bg_stop_button)
+            setMicIcon(stop = true)
+            statusDot.setBackgroundResource(R.drawable.bg_dot_recording)
+            startPulse()
+        } else {
+            micButton.text = "Start dictation"
+            micButton.setBackgroundResource(R.drawable.bg_primary_button)
+            setMicIcon(stop = false)
+            statusDot.setBackgroundResource(R.drawable.bg_dot)
+            stopPulse()
+            setBusy(false)
+        }
+    }
+
+    private fun startPulse() {
+        stopPulse()
+        val scaleX = ObjectAnimator.ofFloat(statusDot, View.SCALE_X, 0.7f, 1.3f)
+        val scaleY = ObjectAnimator.ofFloat(statusDot, View.SCALE_Y, 0.7f, 1.3f)
+        pulseSet = AnimatorSet().apply {
+            playTogether(scaleX, scaleY)
+            duration = 650
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            start()
+        }
+    }
+
+    private fun stopPulse() {
+        pulseSet?.cancel()
+        pulseSet = null
+        if (::statusDot.isInitialized) {
+            statusDot.scaleX = 1f
+            statusDot.scaleY = 1f
+        }
+    }
+
+    private fun isBusyStatus(message: String): Boolean =
+        message.contains("Preparing") || message.contains("Loading") ||
+            message.contains("Detecting") || message.contains("Downloading")
+
     // -------------------------------------------------------------- behaviour
 
     private fun prefetchModels() {
@@ -177,11 +344,13 @@ class MainActivity : Activity() {
             try {
                 ModelManager(this).prefetch { message ->
                     runOnUiThread {
+                        setBusy(!message.startsWith("Models ready"))
                         if (!dictating) statusText.text = message
                     }
                 }
             } catch (t: Throwable) {
                 runOnUiThread {
+                    setBusy(false)
                     if (!dictating) {
                         statusText.text = "Model preparation failed: ${t.message ?: t.javaClass.simpleName}"
                     }
@@ -221,13 +390,17 @@ class MainActivity : Activity() {
         baseText = transcript.text?.toString()?.trimEnd().orEmpty()
         val engine = session ?: VoiceSession(this, object : VoiceSession.Callback {
             override fun onStatus(message: String) {
-                runOnUiThread { if (!dictating) statusText.text = message }
+                runOnUiThread {
+                    setBusy(isBusyStatus(message))
+                    if (!dictating) statusText.text = message
+                }
             }
 
             override fun onReady(lang: Lang) {
                 runOnUiThread {
                     dictating = true
-                    micButton.text = "⏹ Stop"
+                    setBusy(false)
+                    setListeningUi(true)
                     chipGroup.isEnabled = false
                     statusText.text = "Listening (${lang.displayName})…"
                 }
@@ -245,7 +418,7 @@ class MainActivity : Activity() {
             override fun onFinal(text: String, lang: Lang) {
                 runOnUiThread {
                     dictating = false
-                    micButton.text = "🎤 Start dictation"
+                    setListeningUi(false)
                     chipGroup.isEnabled = true
                     val combined = combine(baseText, text)
                     transcript.setText(combined)
@@ -259,13 +432,16 @@ class MainActivity : Activity() {
             }
 
             override fun onAutoDetected(lang: Lang) {
-                runOnUiThread { statusText.text = "Detected ${lang.displayName} — loading…" }
+                runOnUiThread {
+                    setBusy(true)
+                    statusText.text = "Detected ${lang.displayName} — loading…"
+                }
             }
 
             override fun onError(message: String) {
                 runOnUiThread {
                     dictating = false
-                    micButton.text = "🎤 Start dictation"
+                    setListeningUi(false)
                     chipGroup.isEnabled = true
                     statusText.text = message
                     Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
@@ -275,7 +451,7 @@ class MainActivity : Activity() {
             override fun onStopped() {
                 runOnUiThread {
                     dictating = false
-                    micButton.text = "🎤 Start dictation"
+                    setListeningUi(false)
                     chipGroup.isEnabled = true
                     statusText.text = "Stopped."
                 }
