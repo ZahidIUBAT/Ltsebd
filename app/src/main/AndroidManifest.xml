@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- RECORD_AUDIO only. Model packs are bundled inside the APK assets
+         and unpacked on first launch: this app declares NO INTERNET
+         permission and works fully offline. Audio never leaves the device. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Floating mic bubble/popup over other apps (user-granted in Settings). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="true" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.TinyAsrVoice">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="keyboardHidden|orientation|screenSize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Keyboard settings (gear icon in system keyboard settings). -->
+        <activity
+            android:name=".ImeSettingsActivity"
+            android:label="@string/ime_settings_label"
+            android:exported="true" />
+
+        <!-- Full voice keyboard (IME): Bangla/English/Deutsch layouts + voice toolbar.
+             icon + directBootAware mirror mainstream IME declarations and help
+             some OEM settings pickers list the IME reliably. -->
+        <service
+            android:name=".VoiceKeyboardService"
+            android:directBootAware="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/keyboard_label"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.imethod"
+                android:resource="@xml/method" />
+        </service>
+
+        <!-- Floating voice dictation bubble + popup (clipboard output). -->
+        <service
+            android:name=".FloatingMicService"
+            android:exported="false"
+            android:label="@string/overlay_label" />
+
+    </application>
+</manifest>

@@ -1,0 +1,34 @@
+# Gradle / Android
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+captures/
+*.apk
+*.aab
+*.hprof
+.DS_Store
+
+# Native engine: built by scripts/build-engine.sh (CI or locally), not committed.
+third_party/
+app/src/main/cpp/lib/
+
+# Speech models: bundled into APK assets by CI (fetch-models.sh --gz-only),
+# never committed (~108 MB of .gz).
+/app/src/main/assets/models/
+*.tzf
+*.tzf.gz
+*.tpar
+*.onnx
+*.bin.gz
+models/
+
+# Signing keystores: live in GitHub Secrets only, never commit.
+*.jks
+*.keystore
+*.p12
+
+# Generated signing secret handed to the repo owner in chat - never commit.
+KEYSTORE_BASE64.txt

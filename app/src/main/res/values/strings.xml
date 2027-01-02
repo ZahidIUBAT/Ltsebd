@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LtsEBD</string>
+    <string name="keyboard_label">LtsEBD Keyboard</string>
+    <string name="overlay_label">LtsEBD floating mic</string>
+    <string name="ime_settings_label">LtsEBD keyboard settings</string>
+
+    <string name="lang_bn">বাংলা</string>
+    <string name="lang_en">English</string>
+    <string name="lang_de">Deutsch</string>
+
+</resources>
