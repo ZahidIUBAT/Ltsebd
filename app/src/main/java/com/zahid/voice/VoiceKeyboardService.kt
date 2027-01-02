@@ -10,12 +10,14 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -28,8 +30,11 @@ import android.inputmethodservice.InputMethodService
  *    text + in the preview strip), floating-mic overlay launch, keyboard
  *    switcher and hide.
  *  - Layouts: BANGLA (vowels / consonants / matras + virama, so conjuncts
- *    like ক্ষ are typed as sequences), ENGLISH (QWERTY + shift + numbers),
- *    SYMBOLS. Bottom-left keys switch layouts.
+ *    like ক্ষ are typed as sequences; extra row: য় ড় ৎ ং ঃ ঁ ৳), ENGLISH
+ *    (QWERTY + shift + numbers), SYMBOLS (incl. Bengali numerals ০-৯),
+ *    EMOJI. Bottom-left keys switch layouts; long-press Space toggles
+ *    Bangla/English. The Enter key shows the focused editor's action
+ *    label (Send/Search/Done/...) when it declares one.
  *  - Voice: Bangla only (the sole bundled pack). Partials use
  *    `setComposingText`; finals `commitText`. Backspace deletes with
  *    long-press repeat; Enter sends a real ENTER key event so editor
@@ -41,7 +46,7 @@ import android.inputmethodservice.InputMethodService
  */
 class VoiceKeyboardService : InputMethodService() {
 
-    private enum class KbMode { BANGLA, ENGLISH, SYMBOLS }
+    private enum class KbMode { BANGLA, ENGLISH, SYMBOLS, EMOJI }
 
     private enum class KbAction { SHIFT, BACKSPACE, SPACE, ENTER, MODE_EN, MODE_BN, MODE_SYM, HIDE }
 
@@ -63,6 +68,9 @@ class VoiceKeyboardService : InputMethodService() {
     private var mode: KbMode = KbMode.BANGLA
     private var shift = false
     private var composingActive = false
+    private var enterLabel = "⏎"
+    private var modeBeforeEmoji: KbMode = KbMode.BANGLA
+    private var keyPreview: TextView? = null
 
     private lateinit var keysBox: LinearLayout
     private lateinit var previewText: TextView
@@ -115,6 +123,7 @@ class VoiceKeyboardService : InputMethodService() {
         previewText.layoutParams = previewParams
         toolbar.addView(previewText)
 
+        toolbar.addView(toolbarButton("😀") { toggleEmoji() })
         toolbar.addView(toolbarButton("Overlay") { launchOverlay() })
         toolbar.addView(toolbarButton("🌐") { showImePicker() })
         toolbar.addView(toolbarButton("⌄") { hideWindow() })
@@ -125,8 +134,32 @@ class VoiceKeyboardService : InputMethodService() {
             setPadding(p, p, p, p)
         }
 
+        // Key-press preview floats above the top row. It is not clickable,
+        // so touches fall through to the keys underneath it.
+        keyPreview = TextView(this).apply {
+            textSize = 34f
+            setTextColor(Color.parseColor("#10222E"))
+            setBackgroundResource(R.drawable.bg_card)
+            setPadding(dp(16), dp(4), dp(16), dp(4))
+            elevation = dp(4).toFloat()
+            isClickable = false
+            isFocusable = false
+            visibility = View.GONE
+        }
+        val keyPreviewParams = FrameLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        )
+        keyPreviewParams.setMargins(0, dp(2), 0, 0)
+        keyPreview?.layoutParams = keyPreviewParams
+
+        val keysFrame = FrameLayout(this)
+        keysFrame.addView(keysBox)
+        keyPreview?.let { keysFrame.addView(it) }
+
         root.addView(toolbar)
-        root.addView(keysBox)
+        root.addView(keysFrame)
         buildKeys()
         return root
     }
@@ -147,6 +180,7 @@ class VoiceKeyboardService : InputMethodService() {
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        updateEnterLabel(info)
         if (::keysBox.isInitialized) buildKeys()
     }
 
@@ -183,7 +217,7 @@ class VoiceKeyboardService : InputMethodService() {
                         listOf(KeyDef("⌫", action = KbAction.BACKSPACE, weight = 1.4f, actionKey = true)),
                     listOf(KeyDef("বাংলা", action = KbAction.MODE_BN, weight = 1.4f, actionKey = true)) +
                         "zxcvbnm".map { letter(it) } +
-                        listOf(KeyDef("⏎", action = KbAction.ENTER, weight = 1.4f, actionKey = true)),
+                        listOf(KeyDef(enterLabel, action = KbAction.ENTER, weight = 1.4f, actionKey = true)),
                     listOf(
                         KeyDef("?123", action = KbAction.MODE_SYM, weight = 1.3f, actionKey = true),
                         KeyDef(",", text = ","),
@@ -197,19 +231,20 @@ class VoiceKeyboardService : InputMethodService() {
                 textKeys(listOf("অ", "আ", "ই", "ঈ", "উ", "ঊ", "ঋ", "এ", "ঐ", "ও", "ঔ")),
                 textKeys(listOf("ক", "খ", "গ", "ঘ", "ঙ", "চ", "ছ", "জ", "ঝ", "ঞ")),
                 textKeys(listOf("ট", "ঠ", "ড", "ঢ", "ণ", "ত", "থ", "দ", "ধ", "ন")),
-                textKeys(listOf("প", "ফ", "ব", "ভ", "ম", "য", "র", "ল", "শ", "ষ", "স")),
+                textKeys(listOf("প", "ফ", "ব", "ভ", "ম", "য", "র", "ল", "শ", "ষ", "স", "হ")),
                 textKeys(listOf("া", "ি", "ী", "ু", "ূ", "ৃ", "ে", "ৈ", "ো", "ৌ", "্")),
+                textKeys(listOf("য়", "ড়", "ঢ়", "ৎ", "ং", "ঃ", "ঁ", "৳")),
                 listOf(
                     KeyDef("ENG", action = KbAction.MODE_EN, weight = 1.2f, actionKey = true),
-                    KeyDef("হ", text = "হ"),
                     KeyDef("স্পেস", action = KbAction.SPACE, weight = 3.2f),
                     KeyDef("।", text = "।"),
                     KeyDef("⌫", action = KbAction.BACKSPACE, weight = 1.2f, actionKey = true),
-                    KeyDef("⏎", action = KbAction.ENTER, weight = 1.2f, actionKey = true)
+                    KeyDef(enterLabel, action = KbAction.ENTER, weight = 1.2f, actionKey = true)
                 )
             )
             KbMode.SYMBOLS -> listOf(
                 textKeys("1234567890".map { it.toString() }),
+                textKeys(listOf("০", "১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯")),
                 textKeys(listOf("-", "/", ":", ";", "(", ")", "$", "&", "@", "\"")),
                 textKeys(listOf(".", ",", "?", "!", "'", "#", "%", "*", "+", "=")),
                 listOf(
@@ -217,7 +252,20 @@ class VoiceKeyboardService : InputMethodService() {
                     KeyDef("ABC", action = KbAction.MODE_EN, weight = 1f, actionKey = true),
                     KeyDef("Space", action = KbAction.SPACE, weight = 3f),
                     KeyDef("⌫", action = KbAction.BACKSPACE, weight = 1.2f, actionKey = true),
-                    KeyDef("⏎", action = KbAction.ENTER, weight = 1.2f, actionKey = true)
+                    KeyDef(enterLabel, action = KbAction.ENTER, weight = 1.2f, actionKey = true)
+                )
+            )
+            KbMode.EMOJI -> listOf(
+                textKeys(listOf("😀", "😁", "😂", "🤣", "😊", "😍", "😘", "😎")),
+                textKeys(listOf("😐", "🙁", "😢", "😭", "😡", "🥺", "👍", "🙏")),
+                textKeys(listOf("❤️", "💔", "💯", "🔥", "✨", "🎉", "⭐", "👀")),
+                textKeys(listOf("🚀", "🌙", "☀️", "🌈", "🍎", "🍔", "⚽", "📱")),
+                listOf(
+                    KeyDef("বাংলা", action = KbAction.MODE_BN, weight = 1.2f, actionKey = true),
+                    KeyDef("ABC", action = KbAction.MODE_EN, weight = 1f, actionKey = true),
+                    KeyDef("Space", action = KbAction.SPACE, weight = 3f),
+                    KeyDef("⌫", action = KbAction.BACKSPACE, weight = 1.2f, actionKey = true),
+                    KeyDef(enterLabel, action = KbAction.ENTER, weight = 1.2f, actionKey = true)
                 )
             )
         }
@@ -233,7 +281,11 @@ class VoiceKeyboardService : InputMethodService() {
                 val button = Button(this).apply {
                     isAllCaps = false
                     text = def.label
-                    textSize = if (mode == KbMode.BANGLA) 19f else 17f
+                    textSize = when (mode) {
+                        KbMode.EMOJI -> 23f
+                        KbMode.BANGLA -> 19f
+                        else -> 17f
+                    }
                     var color = if (def.actionKey) Color.parseColor("#33505F") else Color.parseColor("#10222E")
                     if (def.action == KbAction.SHIFT && shift) color = Color.parseColor("#0E7C66")
                     setTextColor(color)
@@ -250,6 +302,23 @@ class VoiceKeyboardService : InputMethodService() {
                     setupBackspace(button)
                 } else {
                     button.setOnClickListener { onKey(def) }
+                    button.setOnTouchListener { view, event ->
+                        when (event.action) {
+                            MotionEvent.ACTION_DOWN -> {
+                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                def.text?.let { showKeyPreview(it) }
+                            }
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> hideKeyPreview()
+                        }
+                        false
+                    }
+                    if (def.action == KbAction.SPACE) {
+                        button.setOnLongClickListener {
+                            button.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            toggleLayoutFromSpace()
+                            true
+                        }
+                    }
                 }
                 rowLayout.addView(button)
             }
@@ -290,6 +359,53 @@ class VoiceKeyboardService : InputMethodService() {
         }
     }
 
+    private fun toggleEmoji() {
+        if (mode == KbMode.EMOJI) {
+            mode = modeBeforeEmoji
+        } else {
+            modeBeforeEmoji = mode
+            mode = KbMode.EMOJI
+        }
+        buildKeys()
+    }
+
+    /** Long-press Space: quick Bangla <-> English toggle (symbols/emoji -> Bangla). */
+    private fun toggleLayoutFromSpace() {
+        mode = when (mode) {
+            KbMode.BANGLA -> KbMode.ENGLISH
+            KbMode.ENGLISH -> KbMode.BANGLA
+            KbMode.SYMBOLS -> KbMode.BANGLA
+            KbMode.EMOJI -> KbMode.BANGLA
+        }
+        buildKeys()
+    }
+
+    /** Enter key label follows the focused editor's declared action. */
+    private fun updateEnterLabel(info: EditorInfo?) {
+        enterLabel = info?.actionLabel?.toString()?.takeIf { it.isNotBlank() } ?: when (
+            info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
+        ) {
+            EditorInfo.IME_ACTION_SEND -> "Send"
+            EditorInfo.IME_ACTION_SEARCH -> "Search"
+            EditorInfo.IME_ACTION_GO -> "Go"
+            EditorInfo.IME_ACTION_DONE -> "Done"
+            EditorInfo.IME_ACTION_NEXT -> "Next"
+            EditorInfo.IME_ACTION_PREVIOUS -> "Prev"
+            else -> "⏎"
+        }
+    }
+
+    private fun showKeyPreview(text: String) {
+        val preview = keyPreview ?: return
+        if (text.isBlank()) return
+        preview.text = text
+        preview.visibility = View.VISIBLE
+    }
+
+    private fun hideKeyPreview() {
+        keyPreview?.visibility = View.GONE
+    }
+
     private fun commitText(text: String) {
         if (text.isEmpty()) return
         val ic = currentInputConnection ?: return
@@ -326,6 +442,7 @@ class VoiceKeyboardService : InputMethodService() {
         button.setOnTouchListener { _, event ->
             if (event.action == MotionEvent.ACTION_UP || event.action == MotionEvent.ACTION_CANCEL) {
                 stopRepeat()
+                hideKeyPreview()
             }
             false
         }

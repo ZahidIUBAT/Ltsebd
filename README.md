@@ -10,16 +10,22 @@ Full research/verification notes live in [`AGENT_HANDOFF.md`](AGENT_HANDOFF.md).
 
 1. **Full Bangla keyboard (IME)** — type anywhere Android allows a keyboard:
    - Voice toolbar: mic toggle, live partial preview, floating-mic launch,
-     keyboard switcher, hide
+     emoji panel, keyboard switcher, hide. Keys pop a big preview on press
+     with haptic feedback; long-press Space toggles Bangla/English; the
+     Enter key shows the editor's action (Send/Search/Done/…)
    - **বাংলা layout**: vowels, consonants, matras + virama (type ক + ্ + ষ
-     for ক্ষ), danda ।, space, backspace with long-press repeat, Enter
+     for ক্ষ), a second letter row (য় ড় ঢ় ৎ ং ঃ ঁ ৳), danda ।, space,
+     backspace with long-press repeat, Enter
    - **ENG layout**: QWERTY with shift + numbers row (for English words)
-   - **Symbols layout** for punctuation
+   - **Symbols layout**: ASCII + Bengali numerals (০-৯) and punctuation
+   - **Emoji layout**: common emoji grid, one tap to insert
    - Voice dictation commits text directly into the focused field
      (partials are composing text; finals are committed)
 2. **Floating mic overlay** — a draggable 🎤 bubble over any app; tap it,
-   dictate Bangla in the popup, and the text is auto-copied to the clipboard
-   to paste anywhere. (Android doesn't let overlays inject text into other
+   dictate Bangla in the popup (transcript is editable before copying),
+   and the text is auto-copied to the clipboard to paste anywhere. The
+   bubble snaps to the nearest screen edge when dragged and hides on
+   long-press. (Android doesn't let overlays inject text into other
    apps' fields — only an IME can — hence clipboard. The keyboard itself
    inserts directly.)
 3. **Standalone app** — speak → editable transcript → Copy/Share, plus

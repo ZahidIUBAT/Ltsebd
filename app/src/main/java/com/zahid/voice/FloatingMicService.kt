@@ -14,7 +14,9 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.text.InputType
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -40,6 +42,10 @@ import kotlin.math.abs
  * Side effect: the editor underneath loses focus while the popup is up —
  * its keyboard hides, then returns when the popup closes. For dictation
  * that inserts text directly, use the LtsEBD keyboard instead.
+ *
+ * Bubble: drag to move (snaps to the nearest screen edge on release);
+ * long-press (~0.7 s) hides it — reopen from the LtsEBD app or keyboard.
+ * The popup transcript is editable before copying.
  */
 class FloatingMicService : Service() {
 
@@ -51,7 +57,7 @@ class FloatingMicService : Service() {
 
     private var popupView: View? = null
     private var popupStatus: TextView? = null
-    private var popupText: TextView? = null
+    private var popupText: EditText? = null
     private var popupMicButton: Button? = null
 
     private var session: VoiceSession? = null
@@ -119,6 +125,22 @@ class FloatingMicService : Service() {
         private var startX = 0
         private var startY = 0
         private var moved = false
+        private val longPressHandler = Handler(Looper.getMainLooper())
+        private var longPressRunnable: Runnable? = null
+
+        private fun cancelLongPress() {
+            longPressRunnable?.let { longPressHandler.removeCallbacks(it) }
+            longPressRunnable = null
+        }
+
+        private fun snapToEdge(view: View) {
+            val width = resources.displayMetrics.widthPixels
+            val bubbleWidth = dp(60)
+            val centerX = params.x + bubbleWidth / 2
+            params.x = if (centerX < width / 2) dp(4) else width - bubbleWidth - dp(4)
+            params.y = params.y.coerceAtLeast(0)
+            runCatching { windowManager.updateViewLayout(view, params) }
+        }
 
         override fun onTouch(view: View, event: MotionEvent): Boolean {
             when (event.action) {
@@ -128,12 +150,26 @@ class FloatingMicService : Service() {
                     startX = params.x
                     startY = params.y
                     moved = false
+                    cancelLongPress()
+                    val hideBubble = Runnable {
+                        Toast.makeText(
+                            this@FloatingMicService,
+                            "Floating mic hidden — reopen from the LtsEBD app",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        this@FloatingMicService.stopSelf()
+                    }
+                    longPressRunnable = hideBubble
+                    longPressHandler.postDelayed(hideBubble, 700)
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downRawX).toInt()
                     val dy = (event.rawY - downRawY).toInt()
-                    if (abs(dx) > dp(8) || abs(dy) > dp(8)) moved = true
+                    if (abs(dx) > dp(8) || abs(dy) > dp(8)) {
+                        moved = true
+                        cancelLongPress()
+                    }
                     if (moved) {
                         params.x = startX + dx
                         params.y = startY + dy
@@ -142,10 +178,14 @@ class FloatingMicService : Service() {
                     return true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) onTap()
+                    cancelLongPress()
+                    if (moved) snapToEdge(view) else onTap()
                     return true
                 }
-                MotionEvent.ACTION_CANCEL -> return true
+                MotionEvent.ACTION_CANCEL -> {
+                    cancelLongPress()
+                    return true
+                }
             }
             return false
         }
@@ -174,9 +214,12 @@ class FloatingMicService : Service() {
             setTextColor(Color.parseColor("#5E7280"))
         }
 
-        popupText = TextView(this).apply {
-            text = ""
+        popupText = EditText(this).apply {
+            hint = "Dictated text appears here — tap to edit before copying."
             textSize = 17f
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 3
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             setTextColor(Color.parseColor("#10222E"))
             setPadding(0, dp(8), 0, dp(8))
         }
@@ -213,6 +256,12 @@ class FloatingMicService : Service() {
             }
         }
 
+        val clearButton = Button(this).apply {
+            isAllCaps = false
+            text = "Clear"
+            setOnClickListener { popupText?.setText("") }
+        }
+
         val closeButton = Button(this).apply {
             isAllCaps = false
             text = "Close"
@@ -221,9 +270,10 @@ class FloatingMicService : Service() {
 
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            addView(popupMicButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f))
-            addView(copyButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(closeButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(popupMicButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f))
+            addView(copyButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f))
+            addView(clearButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f))
+            addView(closeButton, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.9f))
         }
 
         val popup = LinearLayout(this).apply {
@@ -288,12 +338,15 @@ class FloatingMicService : Service() {
             }
 
             override fun onPartial(text: String) {
-                mainHandler.post { popupText?.text = text }
+                mainHandler.post {
+                    popupText?.setText(text)
+                    popupText?.setSelection(text.length)
+                }
             }
 
             override fun onFinal(text: String, lang: Lang) {
                 mainHandler.post {
-                    popupText?.text = text
+                    popupText?.setText(text)
                     capturing = false
                     popupMicButton?.text = "🎤 Start"
                     popupMicButton?.setBackgroundResource(R.drawable.bg_primary_button)

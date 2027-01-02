@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private lateinit var secondPassBox: CheckBox
     private lateinit var micButton: Button
     private lateinit var overlayButton: Button
+    private lateinit var enableKeyboardButton: Button
+    private lateinit var switchKeyboardButton: Button
     private lateinit var transcript: EditText
 
     private var pulseSet: AnimatorSet? = null
@@ -69,6 +71,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateOverlayButton()
+        updateKeyboardStatus()
     }
 
     override fun onStop() {
@@ -169,8 +172,8 @@ class MainActivity : Activity() {
         speakCard.addView(secondPassBox)
         speakCard.addView(hintText("Or switch to the LtsEBD keyboard in any app and tap its 🎤 — text goes straight into the field you are typing in."))
 
-        val enableKeyboardButton = menuButton("Enable LtsEBD keyboard") { openImeSettings() }
-        val switchKeyboardButton = menuButton("Choose input method") { showImePicker() }
+        enableKeyboardButton = menuButton("Enable LtsEBD keyboard") { openImeSettings() }
+        switchKeyboardButton = menuButton("Choose input method") { showImePicker() }
         overlayButton = menuButton("Floating mic overlay: OFF") { toggleOverlay() }
 
         val keyboardCard = cardColumn()
@@ -236,6 +239,7 @@ class MainActivity : Activity() {
         setContentView(scroll)
         setListeningUi(false)
         updateOverlayButton()
+        updateKeyboardStatus()
     }
 
     private fun cardColumn(): LinearLayout {
@@ -526,6 +530,25 @@ class MainActivity : Activity() {
     private fun showImePicker() {
         val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
         imm?.showInputMethodPicker()
+    }
+
+    /** Reflects system keyboard state on the two keyboard buttons (enabled? currently selected?). */
+    private fun updateKeyboardStatus() {
+        if (!::enableKeyboardButton.isInitialized || !::switchKeyboardButton.isInitialized) return
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+        val enabled = imm?.enabledInputMethodList?.any { it.packageName == packageName } == true
+        val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.startsWith(packageName) == true
+        enableKeyboardButton.text = if (enabled) {
+            "LtsEBD keyboard: enabled ✓ (tap to manage)"
+        } else {
+            "Enable LtsEBD keyboard"
+        }
+        switchKeyboardButton.text = if (current) {
+            "Current keyboard: LtsEBD ✓"
+        } else {
+            "Choose input method"
+        }
     }
 
     private fun updateOverlayButton() {
