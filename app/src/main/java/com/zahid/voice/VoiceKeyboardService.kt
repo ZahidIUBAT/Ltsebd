@@ -19,6 +19,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.inputmethodservice.InputMethodService
@@ -29,6 +30,10 @@ import android.inputmethodservice.InputMethodService
  *  - Toolbar: mic toggle (voice dictation, live partials shown as composing
  *    text + in the preview strip), floating-mic overlay launch, keyboard
  *    switcher and hide.
+ *  - Strip above the keys: clipboard history, cursor keys (long-press =
+ *    line start/end), and up to 3 word suggestions from the on-device
+ *    dictionary ([SuggestionEngine]); tapping a suggestion replaces the
+ *    current word, and Space autocorrects one-edit typos.
  *  - Layouts: BANGLA (vowels / consonants / matras + virama, so conjuncts
  *    like ক্ষ are typed as sequences; extra row: য় ড় ৎ ং ঃ ঁ ৳), ENGLISH
  *    (QWERTY + shift + numbers), SYMBOLS (incl. Bengali numerals ০-৯),
@@ -75,6 +80,14 @@ class VoiceKeyboardService : InputMethodService() {
     private lateinit var keysBox: LinearLayout
     private lateinit var previewText: TextView
     private var micButton: Button? = null
+    private var suggestionButtons: List<Button> = emptyList()
+    private var currentSuggestions: List<String> = emptyList()
+    private var clipboardBox: LinearLayout? = null
+    private var clipboardEntries: LinearLayout? = null
+    private var prefsSuggestions = true
+    private var prefsAutocorrect = true
+    private var prefsPreview = true
+    private var prefsHaptics = true
 
     // ------------------------------------------------------------ view setup
 
@@ -128,6 +141,103 @@ class VoiceKeyboardService : InputMethodService() {
         toolbar.addView(toolbarButton("🌐") { showImePicker() })
         toolbar.addView(toolbarButton("⌄") { hideWindow() })
 
+        // Suggestion strip + cursor/clipboard keys (always-visible row).
+        val suggestionBox = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.parseColor("#F7FAFB"))
+            val p = dp(4)
+            setPadding(p, p, p, p)
+        }
+
+        val clipToggle = stripButton("📋", "Clipboard history") { toggleClipboardPanel() }
+        suggestionBox.addView(clipToggle)
+
+        val leftButton = stripButton("◀", "Move cursor left (long-press: line start)") { moveCursorLeft() }
+        leftButton.setOnLongClickListener {
+            moveCursor(KeyEvent.KEYCODE_MOVE_HOME)
+            true
+        }
+        suggestionBox.addView(leftButton)
+
+        val rightButton = stripButton("▶", "Move cursor right (long-press: line end)") { moveCursorRight() }
+        rightButton.setOnLongClickListener {
+            moveCursor(KeyEvent.KEYCODE_MOVE_END)
+            true
+        }
+        suggestionBox.addView(rightButton)
+
+        suggestionButtons = (0 until 3).map { index ->
+            val button = Button(this).apply {
+                isAllCaps = false
+                textSize = 15f
+                setTextColor(Color.parseColor("#10222E"))
+                setBackgroundColor(Color.TRANSPARENT)
+                minimumWidth = 0
+                minimumHeight = 0
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(dp(4), 0, dp(4), 0)
+                visibility = View.INVISIBLE
+                setOnClickListener { view ->
+                    if (prefsHaptics) {
+                        view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+                    applySuggestionAt(index)
+                }
+            }
+            val params = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            params.setMargins(dp(2), 0, dp(2), 0)
+            button.layoutParams = params
+            suggestionBox.addView(button)
+            button
+        }
+
+        // Clipboard history panel (hidden until the clipboard key is tapped).
+        clipboardBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setBackgroundColor(Color.parseColor("#F7FAFB"))
+            val p = dp(8)
+            setPadding(p, p, p, p)
+        }
+        val clipHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val clipTitle = TextView(this).apply {
+            text = "Clipboard"
+            textSize = 15f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Color.parseColor("#10222E"))
+        }
+        clipTitle.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        clipHeader.addView(clipTitle)
+        val clipClear = Button(this).apply {
+            isAllCaps = false
+            text = "Clear all"
+            textSize = 13f
+            minimumWidth = 0
+            minimumHeight = 0
+            setBackgroundColor(Color.TRANSPARENT)
+            setOnClickListener {
+                ClipboardHistory.clear(this@VoiceKeyboardService)
+                rebuildClipboardPanel()
+            }
+        }
+        clipHeader.addView(clipClear)
+        clipboardBox?.addView(clipHeader)
+
+        clipboardEntries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val clipScroll = ScrollView(this)
+        clipScroll.addView(clipboardEntries)
+        val clipScrollParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(150)
+        )
+        clipScrollParams.setMargins(0, dp(6), 0, 0)
+        clipScroll.layoutParams = clipScrollParams
+        clipboardBox?.addView(clipScroll)
+
         keysBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val p = dp(4)
@@ -159,6 +269,8 @@ class VoiceKeyboardService : InputMethodService() {
         keyPreview?.let { keysFrame.addView(it) }
 
         root.addView(toolbar)
+        root.addView(suggestionBox)
+        clipboardBox?.let { root.addView(it) }
         root.addView(keysFrame)
         buildKeys()
         return root
@@ -178,9 +290,31 @@ class VoiceKeyboardService : InputMethodService() {
         }
     }
 
+    /** Small fixed-width button used in the suggestion strip (clipboard / cursor keys). */
+    private fun stripButton(label: String, description: String, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            isAllCaps = false
+            text = label
+            contentDescription = description
+            textSize = 15f
+            setTextColor(Color.parseColor("#33505F"))
+            setBackgroundResource(R.drawable.bg_key_action)
+            minimumWidth = 0
+            minimumHeight = 0
+            setPadding(dp(2), 0, dp(2), 0)
+            setOnClickListener { onClick() }
+        }.also { button ->
+            val params = LinearLayout.LayoutParams(dp(42), dp(36))
+            params.setMargins(dp(2), 0, dp(2), 0)
+            button.layoutParams = params
+        }
+    }
+
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         updateEnterLabel(info)
+        refreshKeyboardPrefs()
+        clipboardBox?.visibility = View.GONE
         if (::keysBox.isInitialized) buildKeys()
     }
 
@@ -305,8 +439,12 @@ class VoiceKeyboardService : InputMethodService() {
                     button.setOnTouchListener { view, event ->
                         when (event.action) {
                             MotionEvent.ACTION_DOWN -> {
-                                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                                def.text?.let { showKeyPreview(it) }
+                                if (prefsHaptics) {
+                                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                                }
+                                if (prefsPreview) {
+                                    def.text?.let { showKeyPreview(it) }
+                                }
                             }
                             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> hideKeyPreview()
                         }
@@ -314,7 +452,7 @@ class VoiceKeyboardService : InputMethodService() {
                     }
                     if (def.action == KbAction.SPACE) {
                         button.setOnLongClickListener {
-                            button.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            if (prefsHaptics) button.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             toggleLayoutFromSpace()
                             true
                         }
@@ -324,6 +462,7 @@ class VoiceKeyboardService : InputMethodService() {
             }
             keysBox.addView(rowLayout)
         }
+        updateSuggestions()
     }
 
     private fun onKey(def: KeyDef) {
@@ -346,7 +485,10 @@ class VoiceKeyboardService : InputMethodService() {
                 buildKeys()
             }
             KbAction.BACKSPACE -> deleteBack()
-            KbAction.SPACE -> commitText(" ")
+            KbAction.SPACE -> {
+                maybeAutocorrectBeforeSpace()
+                commitText(" ")
+            }
             KbAction.ENTER -> sendEnter()
             KbAction.HIDE -> hideWindow()
             null -> {
@@ -414,12 +556,14 @@ class VoiceKeyboardService : InputMethodService() {
             composingActive = false
         }
         ic.commitText(text, 1)
+        updateSuggestions()
     }
 
     private fun deleteBack() {
         val ic = currentInputConnection ?: return
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+        updateSuggestions()
     }
 
     private fun sendEnter() {
@@ -430,6 +574,7 @@ class VoiceKeyboardService : InputMethodService() {
         }
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
         ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+        updateSuggestions()
     }
 
     private fun setupBackspace(button: Button) {
@@ -463,6 +608,150 @@ class VoiceKeyboardService : InputMethodService() {
     private fun stopRepeat() {
         repeatRunnable?.let { repeatHandler.removeCallbacks(it) }
         repeatRunnable = null
+    }
+
+    // ------------------------------------------------ suggestions & cursor
+
+    private fun refreshKeyboardPrefs() {
+        prefsSuggestions = KeyboardPrefs.suggestions(this)
+        prefsAutocorrect = KeyboardPrefs.autocorrect(this)
+        prefsPreview = KeyboardPrefs.keyPreview(this)
+        prefsHaptics = KeyboardPrefs.haptics(this)
+    }
+
+    /** Word immediately before the cursor (after the last space/punctuation), or "". */
+    private fun currentWordBeforeCursor(): String {
+        val ic = currentInputConnection ?: return ""
+        val before = runCatching { ic.getTextBeforeCursor(64, 0)?.toString() }.getOrNull()
+            ?: return ""
+        val idx = before.indexOfLast {
+            it.isWhitespace() || it in "।.,!?;:()[]{}<>«»“”‘’/|-–—"
+        }
+        return if (idx >= 0) before.substring(idx + 1) else before
+    }
+
+    private fun updateSuggestions() {
+        if (suggestionButtons.isEmpty()) return
+        val bengali = mode == KbMode.BANGLA
+        val usable = prefsSuggestions &&
+            (mode == KbMode.BANGLA || mode == KbMode.ENGLISH) &&
+            !composingActive && session == null
+        currentSuggestions = if (usable) {
+            SuggestionEngine.suggest(currentWordBeforeCursor(), bengali, suggestionButtons.size)
+        } else {
+            emptyList()
+        }
+        suggestionButtons.forEachIndexed { index, button ->
+            val candidate = currentSuggestions.getOrNull(index)
+            button.text = candidate.orEmpty()
+            button.visibility = if (candidate.isNullOrEmpty()) View.INVISIBLE else View.VISIBLE
+        }
+    }
+
+    /** Tap a suggestion: delete the current word and commit the candidate in its place. */
+    private fun applySuggestionAt(index: Int) {
+        val suggestion = currentSuggestions.getOrNull(index) ?: return
+        val ic = currentInputConnection ?: return
+        if (composingActive) {
+            runCatching { ic.finishComposingText() }
+            composingActive = false
+        }
+        val word = currentWordBeforeCursor()
+        if (word.isNotEmpty()) ic.deleteSurroundingText(word.length, 0)
+        ic.commitText(suggestion, 1)
+        updateSuggestions()
+    }
+
+    /**
+     * On Space: replace a one-edit typo (length >= 4, not itself a known
+     * word) with its closest dictionary neighbour, then let the caller
+     * commit the space. No-op when autocorrect is off / dictating.
+     */
+    private fun maybeAutocorrectBeforeSpace() {
+        if (!prefsAutocorrect || composingActive || session != null) return
+        if (mode != KbMode.BANGLA && mode != KbMode.ENGLISH) return
+        val bengali = mode == KbMode.BANGLA
+        val word = currentWordBeforeCursor()
+        if (word.length < 4) return
+        if (SuggestionEngine.contains(word, bengali)) return
+        val best = SuggestionEngine.fuzzyBest(word, bengali) ?: return
+        val ic = currentInputConnection ?: return
+        ic.deleteSurroundingText(word.length, 0)
+        ic.commitText(best, 1)
+    }
+
+    private fun moveCursorLeft() = moveCursor(KeyEvent.KEYCODE_DPAD_LEFT)
+
+    private fun moveCursorRight() = moveCursor(KeyEvent.KEYCODE_DPAD_RIGHT)
+
+    private fun moveCursor(keyCode: Int) {
+        val ic = currentInputConnection ?: return
+        if (composingActive) {
+            runCatching { ic.finishComposingText() }
+            composingActive = false
+        }
+        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+        ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        updateSuggestions()
+    }
+
+    // ------------------------------------------------------- clipboard panel
+
+    private fun toggleClipboardPanel() {
+        val box = clipboardBox ?: return
+        if (box.visibility == View.VISIBLE) {
+            box.visibility = View.GONE
+        } else {
+            // The IME is foreground right now, so it may read the clipboard.
+            ClipboardHistory.addCurrentClipboard(this)
+            rebuildClipboardPanel()
+            box.visibility = View.VISIBLE
+        }
+    }
+
+    private fun rebuildClipboardPanel() {
+        val entries = clipboardEntries ?: return
+        entries.removeAllViews()
+        val items = ClipboardHistory.load(this)
+        if (items.isEmpty()) {
+            val empty = TextView(this).apply {
+                text = "Nothing copied yet — copy text in any app, or use Copy in LtsEBD."
+                textSize = 14f
+                setTextColor(Color.parseColor("#5E7280"))
+                setPadding(dp(4), dp(8), dp(4), dp(8))
+            }
+            entries.addView(empty)
+            return
+        }
+        for (item in items) {
+            val row = Button(this).apply {
+                isAllCaps = false
+                text = item
+                textSize = 15f
+                setTextColor(Color.parseColor("#10222E"))
+                setBackgroundResource(R.drawable.bg_key)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                setOnClickListener {
+                    commitText(item)
+                    clipboardBox?.visibility = View.GONE
+                }
+                setOnLongClickListener {
+                    ClipboardHistory.remove(this@VoiceKeyboardService, item)
+                    rebuildClipboardPanel()
+                    true
+                }
+            }
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            params.setMargins(0, 0, 0, dp(6))
+            row.layoutParams = params
+            entries.addView(row)
+        }
     }
 
     // ------------------------------------------------------------ voice input
@@ -508,6 +797,7 @@ class VoiceKeyboardService : InputMethodService() {
                     previewText.text = text
                     currentInputConnection?.setComposingText(text, 1)
                     composingActive = text.isNotEmpty()
+                    updateSuggestions()
                 }
             }
 
@@ -534,6 +824,7 @@ class VoiceKeyboardService : InputMethodService() {
                         engineHolder?.release()
                         engineHolder = null
                     }
+                    updateSuggestions()
                 }
             }
 

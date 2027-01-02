@@ -69,13 +69,6 @@ object ModelCatalog {
         compressedBytes = 1_936_861L
     )
 
-    val LID = ModelFile(
-        remoteName = "tinylid.bin.gz",
-        localName = "tinylid.bin",
-        sha256 = "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876",
-        compressedBytes = 3_877_996L
-    )
-
     val PARA = ModelFile(
         remoteName = "tinypar.tpar.gz",
         localName = "tinypar.tpar",
@@ -85,7 +78,7 @@ object ModelCatalog {
 
     /**
      * Language -> its INT4 recognizer pack. LtsEBD ships Bangla only:
-     * the other packs (en-ru-uk / fr-de) and tinylid are no longer bundled,
+     * the en/de packs and any language detector are no longer bundled,
      * which keeps the APK at ~42 MB. [Lang] codes for en/de remain only as
      * documentation of the upstream catalog.
      */
@@ -111,7 +104,6 @@ class LangFiles(private val root: File) {
 
     fun pack(lang: Lang): File = File(root, ModelCatalog.PACKS.getValue(lang).localName)
     fun vad(): File = File(root, ModelCatalog.VAD.localName)
-    fun lid(): File = File(root, ModelCatalog.LID.localName)
     fun para(): File = File(root, ModelCatalog.PARA.localName)
 
     fun isPackReady(lang: Lang): Boolean = pack(lang).isFile && pack(lang).length() > 0L

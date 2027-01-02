@@ -46,9 +46,6 @@ class ModelManager(context: Context) {
     /** Optional paragraph model; null when it cannot be unpacked (recognition still works). */
     fun ensureParaOrNull(): File? = runCatching { ensure(ModelCatalog.PARA) }.getOrNull()
 
-    /** Optional language-id model (no longer shipped in the Bangla-only APK); null when unavailable. */
-    fun ensureLidOrNull(): File? = runCatching { ensure(ModelCatalog.LID) }.getOrNull()
-
     /**
      * Unpack everything on first launch (Bangla pack + VAD + paragraphing,
      * skipping whatever is already unpacked). Reports progress via

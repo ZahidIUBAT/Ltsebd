@@ -13,6 +13,14 @@ Full research/verification notes live in [`AGENT_HANDOFF.md`](AGENT_HANDOFF.md).
      emoji panel, keyboard switcher, hide. Keys pop a big preview on press
      with haptic feedback; long-press Space toggles Bangla/English; the
      Enter key shows the editor's action (Send/Search/Done/…)
+   - **Suggestion strip** above the keys: clipboard-history button (📋 —
+     tap an entry to paste it, long-press to delete it, "Clear all" to
+     wipe; everything LtsEBD copies anywhere lands here), cursor keys
+     ◀ ▶ (long-press = line start/end), and up to 3 on-device word
+     suggestions from curated Bengali/English common-word lists — tap to
+     replace the current word; Space autocorrects one-edit typos.
+     Suggestions/autocorrect/preview/vibration toggles live in the app's
+     KEYBOARD & FLOATING MIC card.
    - **বাংলা layout**: vowels, consonants, matras + virama (type ক + ্ + ষ
      for ক্ষ), a second letter row (য় ড় ঢ় ৎ ং ঃ ঁ ৳), danda ।, space,
      backspace with long-press repeat, Enter
@@ -69,7 +77,7 @@ build if any pack is missing). Full hashes live in
   and PR: installs SDK 35 + NDK 27 + CMake 3.22.1, sets up Rust, bundles the
   verified Bangla packs into `assets/models/`, builds the TinyASR engine
   with `scripts/build-engine.sh`, generates the Gradle 8.9 wrapper,
-  assembles a debug APK, verifies its version, all 17 JNI exports and the
+  assembles a debug APK, verifies its version, all 14 JNI exports and the
   bundled assets, and uploads `LtsEBD-<version>-debug.apk`.
 - **Create Release** (`.github/workflows/create-release.yml`) runs on
   `v*.*.*` tags: same engine build, `assembleRelease`, zipalign +
@@ -125,7 +133,7 @@ IME / overlay / activity mic
   → IME: composing preview → commitText · Overlay: clipboard · App: transcript
 ```
 
-The JNI shim (`app/src/main/cpp/tinyasr_jni.c`, 17 exports) is original code
+The JNI shim (`app/src/main/cpp/tinyasr_jni.c`, 14 exports) is original code
 written against upstream `tinyasr.h` v10 — nothing copied from
 Telegram-Android (GPL-2.0). Headers in `app/src/main/cpp/include/` are
 verbatim upstream (Apache-2.0, see `TINYASR_LICENSE`).

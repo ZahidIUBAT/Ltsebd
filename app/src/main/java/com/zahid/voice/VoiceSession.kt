@@ -17,16 +17,15 @@ import java.io.ByteArrayOutputStream
  * Architecture (mirrors the verified reference design):
  *  - `AudioRecord`: VOICE_RECOGNITION, 16 kHz mono PCM16, 100 ms reads.
  *  - ONE `HandlerThread` ("tinyasr-engine") owns every native handle:
- *    the model pack, the tinylid model, the live session and the optional
+ *    the model pack, the live session and the optional
  *    full-context second pass. The C API is not thread-safe per object, so
  *    nothing native is ever touched from another thread. (`nativeLoad`
  *    pins this thread to the big CPU cores.)
  *  - Audio is pushed in slices of at most 320 ms (10 240 PCM16 bytes).
  *  - Exactly ONE language pack stays resident (~100-120 MiB RAM). Switching
  *    language frees the old pack and loads the new one.
- *  - Explicit language: load first, then record. Auto (tinylid): record
- *    first, detect on the first ~4 s, load that pack, then replay the
- *    buffered prefix so the first seconds are not lost.
+ *  - Explicit language: load first, then record. (LtsEBD always requests
+ *    Bangla; a null request collapses to Bangla — see startInternal.)
  *
  * Callback threading: every callback fires on the engine thread. UI/service
  * implementations must marshal to the main thread themselves (MainActivity
@@ -46,12 +45,6 @@ class VoiceSession(context: Context, private val callback: Callback) {
 
         /** Dictation finished; [text] is the final transcript (may be ""). */
         fun onFinal(text: String, lang: Lang)
-
-        /** Auto mode only: tinylid picked [lang] for this session. */
-        fun onAutoDetected(lang: Lang) {}
-
-        /** End-of-turn head fired at a pause; p > 0.5 means "sentence ended". */
-        fun onEndOfTurn(probability: Float) {}
 
         fun onError(message: String)
 
@@ -92,7 +85,6 @@ class VoiceSession(context: Context, private val callback: Callback) {
     // ---- engine-thread-only state below ----
     private var modelsHandle: Long = 0L
     private var modelsLang: Lang? = null
-    private var lidHandle: Long = 0L
     private var sessionHandle: Long = 0L
     private var sessionLang: Lang = Lang.BN
 
@@ -102,7 +94,6 @@ class VoiceSession(context: Context, private val callback: Callback) {
     private var audioBuffer = ByteArrayOutputStream()
     private var audioTruncated = false
     private var pushBuffer = ByteArrayOutputStream()
-    private var pendingPrefix = ByteArrayOutputStream()
     private val readBuf = ByteArray(READ_BYTES)
 
     private class Aborted : Exception()
@@ -111,7 +102,6 @@ class VoiceSession(context: Context, private val callback: Callback) {
         private const val SAMPLE_RATE = 16_000
         private const val READ_BYTES = 3_200 // 100 ms of PCM16
         private const val PUSH_BYTES = 10_240 // 320 ms of PCM16 (max slice per native push)
-        private const val DETECT_BYTES = 128_000 // ~4 s of PCM16 for tinylid auto-detect
         private const val MAX_DURATION_MS = 10 * 60 * 1000L
         private const val MAX_AUDIO_BYTES = 10 * 60 * SAMPLE_RATE * 2 // 10 min of PCM16
 
@@ -120,7 +110,7 @@ class VoiceSession(context: Context, private val callback: Callback) {
 
     /**
      * Start dictating. [requested] is the explicit language, or null for
-     * Auto (tinylid detection restricted to bn/en/de). Non-blocking.
+     * the default (Bangla). Non-blocking.
      */
     fun start(requested: Lang?) {
         if (released) return
@@ -161,7 +151,7 @@ class VoiceSession(context: Context, private val callback: Callback) {
     }
 
     /**
-     * Stop any capture and free the resident model pack + tinylid model
+     * Stop any capture and free the resident model pack
      * (~120 MB native heap), keeping the session object reusable: the next
      * [start] reloads from assets. Called when the UI is backgrounded.
      * Safe to call while running: the queued cleanup executes on the engine
@@ -175,7 +165,6 @@ class VoiceSession(context: Context, private val callback: Callback) {
         engine.post {
             freeSession()
             freeModels()
-            freeLid()
         }
     }
 
@@ -191,7 +180,6 @@ class VoiceSession(context: Context, private val callback: Callback) {
             releaseRecorder(recorderRef)
             recorderRef = null
             freeModels()
-            freeLid()
             engineThread.quitSafely()
         }
     }
@@ -205,12 +193,11 @@ class VoiceSession(context: Context, private val callback: Callback) {
         audioBuffer.reset()
         audioTruncated = false
         pushBuffer.reset()
-        pendingPrefix.reset()
 
         var recorder: AudioRecord? = null
         try {
-            // Bangla-only product: a null request (formerly Auto/tinylid)
-            // collapses to BN; every session uses load-then-record.
+            // Bangla-only product: a null request collapses to BN;
+            // every session uses load-then-record.
             val lang = requested ?: Lang.BN
             sessionLang = lang
             loadPack(lang)
@@ -230,18 +217,6 @@ class VoiceSession(context: Context, private val callback: Callback) {
         }
     }
 
-    private fun capturePrefix(recorder: AudioRecord) {
-        while (pendingPrefix.size() < DETECT_BYTES && !stopRequested) {
-            val n = recorder.read(readBuf, 0, readBuf.size)
-            if (n > 0) {
-                val chunk = readBuf.copyOf(n)
-                pendingPrefix.write(chunk)
-                appendAudio(chunk)
-            } else if (n < 0 && !stopRequested) {
-                break
-            }
-        }
-    }
 
     private fun captureLoop(recorder: AudioRecord, alreadyStarted: Boolean) {
         if (!alreadyStarted) {
@@ -286,20 +261,11 @@ class VoiceSession(context: Context, private val callback: Callback) {
         // Release captured-audio copies; only the packed model stays resident.
         audioBuffer = ByteArrayOutputStream()
         pushBuffer = ByteArrayOutputStream()
-        pendingPrefix = ByteArrayOutputStream()
         isRunning = false
         if (cancelled) callback.onStopped()
         else callback.onFinal(text, sessionLang)
     }
 
-    private fun replayPrefix(bytes: ByteArray) {
-        var offset = 0
-        while (offset < bytes.size) {
-            val end = minOf(offset + PUSH_BYTES, bytes.size)
-            handleEvents(NativeEngine.nativeSessionPush(sessionHandle, bytes.copyOfRange(offset, end)))
-            offset = end
-        }
-    }
 
     private fun flushPush() {
         while (sessionHandle != 0L && pushBuffer.size() >= PUSH_BYTES) {
@@ -309,8 +275,6 @@ class VoiceSession(context: Context, private val callback: Callback) {
             handleEvents(NativeEngine.nativeSessionPush(sessionHandle, all.copyOf(PUSH_BYTES)))
         }
     }
-
-    private fun appendAudio(chunk: ByteArray) = appendAudioBytes(chunk, chunk.size)
 
     private fun appendAudioBytes(bytes: ByteArray, count: Int) {
         if (audioTruncated) return
@@ -368,23 +332,6 @@ class VoiceSession(context: Context, private val callback: Callback) {
         sessionLang = lang
     }
 
-    private fun detectLanguage(prefix: ByteArray): Lang {
-        val lidFile = models.ensureLidOrNull()
-        if (lidFile != null) {
-            if (lidHandle == 0L) {
-                lidHandle = NativeEngine.nativeLidLoad(
-                    lidFile.absolutePath,
-                    models.files.vad().absolutePath
-                )
-            }
-            if (lidHandle != 0L) {
-                val code = NativeEngine.nativeLidDetect(lidHandle, prefix, "bn,en,de")
-                Lang.fromCode(code)?.let { return it }
-            }
-        }
-        // No detector model, or no speech heard: fall back to Bangla (only shipped pack).
-        return Lang.BN
-    }
 
     private fun runSecondPass(lang: Lang): String? {
         val file = NativeEngine.nativeFileNew(modelsHandle, lang.code, beam)
@@ -450,7 +397,6 @@ class VoiceSession(context: Context, private val callback: Callback) {
                     partialText = joinWordList(words)
                     changed = true
                 }
-                "eou" -> callback.onEndOfTurn(event.optDouble("p", 0.0).toFloat())
             }
         }
         if (changed) callback.onPartial(currentText())
@@ -553,10 +499,4 @@ class VoiceSession(context: Context, private val callback: Callback) {
         }
     }
 
-    private fun freeLid() {
-        if (lidHandle != 0L) {
-            NativeEngine.nativeLidFree(lidHandle)
-            lidHandle = 0L
-        }
-    }
 }

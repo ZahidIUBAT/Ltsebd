@@ -196,15 +196,15 @@ jobs:
           grep -q "versionCode='${VERSION_CODE}'" <<< "$badging" \
             || { echo "::error::versionCode mismatch (expected $VERSION_CODE)"; exit 1; }
 
-          # The .so must export exactly the 17 Java_*_NativeEngine_* entry points.
+          # The .so must export exactly the 14 Java_*_NativeEngine_* entry points.
           check_dir="$RUNNER_TEMP/apkcheck"
           mkdir -p "$check_dir"
           unzip -oq "$apk" -d "$check_dir" "lib/arm64-v8a/libtinyasr_engine.so"
           llvm_nm="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           jni_count="$("$llvm_nm" -D "$check_dir/lib/arm64-v8a/libtinyasr_engine.so" \
             | grep -c ' Java_com_zahid_voice_NativeEngine_' || true)"
-          echo "JNI exports found: $jni_count (expected 17)"
-          [[ "$jni_count" == "17" ]] || { echo "::error::Expected 17 JNI exports, found $jni_count"; exit 1; }
+          echo "JNI exports found: $jni_count (expected 14)"
+          [[ "$jni_count" == "14" ]] || { echo "::error::Expected 14 JNI exports, found $jni_count"; exit 1; }
 
           asset_count="$(unzip -l "$apk" | grep -cE 'assets/models/(bn\.tzf|silero_vad\.onnx|tinypar\.tpar)(\.gz)?' || true)"
           echo "Bundled model assets in APK: $asset_count/3 (bn + VAD + tinypar)"

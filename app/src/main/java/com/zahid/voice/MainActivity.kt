@@ -181,7 +181,34 @@ class MainActivity : Activity() {
         keyboardCard.addView(enableKeyboardButton)
         keyboardCard.addView(switchKeyboardButton)
         keyboardCard.addView(overlayButton)
-        keyboardCard.addView(hintText("Floating mic: drag the 🎤 bubble over any app, tap it and speak Bangla — the text is copied so you can paste anywhere."))
+
+        val appContext = applicationContext
+        val suggestionsBox = CheckBox(this).apply {
+            text = "Word suggestions above the keys"
+            isChecked = KeyboardPrefs.suggestions(appContext)
+            setOnCheckedChangeListener { _, checked ->
+                KeyboardPrefs.setSuggestions(appContext, checked)
+            }
+        }
+        val autocorrectBox = CheckBox(this).apply {
+            text = "Autocorrect while typing (on Space)"
+            isChecked = KeyboardPrefs.autocorrect(appContext)
+            setOnCheckedChangeListener { _, checked ->
+                KeyboardPrefs.setAutocorrect(appContext, checked)
+            }
+        }
+        val previewBox = CheckBox(this).apply {
+            text = "Key pop-up preview & vibration"
+            isChecked = KeyboardPrefs.keyPreview(appContext) && KeyboardPrefs.haptics(appContext)
+            setOnCheckedChangeListener { _, checked ->
+                KeyboardPrefs.setKeyPreview(appContext, checked)
+                KeyboardPrefs.setHaptics(appContext, checked)
+            }
+        }
+        keyboardCard.addView(suggestionsBox)
+        keyboardCard.addView(autocorrectBox)
+        keyboardCard.addView(previewBox)
+        keyboardCard.addView(hintText("Floating mic: drag the 🎤 bubble over any app, tap it and speak Bangla — the text is copied so you can paste anywhere. Everything LtsEBD copies lands in the keyboard clipboard history (📋 key)."))
 
         transcript = EditText(this).apply {
             hint = "আপনার লেখা এখানে আসবে — কপি বা শেয়ার করার আগে এডিট করতে পারবেন।"
@@ -500,6 +527,7 @@ class MainActivity : Activity() {
         }
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("LtsEBD transcript", text))
+        ClipboardHistory.add(this, text)
         Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
     }
 

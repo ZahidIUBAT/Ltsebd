@@ -3,7 +3,7 @@ package com.zahid.voice
 /**
  * Kotlin side of the original JNI shim in `app/src/main/cpp/tinyasr_jni.c`.
  *
- * There are exactly 17 external functions, kept 1:1 in sync with the C
+ * There are exactly 14 external functions, kept 1:1 in sync with the C
  * `ENGINE(...)` exports. Handles are opaque pointers returned as [Long]
  * (0 means "failed / NULL"); upstream functions tolerate NULL handles, so
  * callers never need to special-case a failed load.
@@ -76,18 +76,4 @@ object NativeEngine {
     @JvmStatic
     external fun nativeFileFree(file: Long)
 
-    /** Load tinylid.bin (+ Silero VAD bytes from [vadPath] when readable). Returns 0 on failure. */
-    @JvmStatic
-    external fun nativeLidLoad(modelPath: String, vadPath: String): Long
-
-    /**
-     * Detect the spoken language among comma-separated [candidates]
-     * (e.g. "bn,en,de") in 16 kHz PCM16 audio. Returns the winning code,
-     * or "" when no speech was detected.
-     */
-    @JvmStatic
-    external fun nativeLidDetect(lid: Long, pcm: ByteArray, candidates: String): String
-
-    @JvmStatic
-    external fun nativeLidFree(lid: Long)
 }

@@ -395,6 +395,7 @@ class FloatingMicService : Service() {
     private fun copyToClipboard(text: String) {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("LtsEBD Bangla text", text))
+        ClipboardHistory.add(this, text)
         Toast.makeText(this, "Copied — paste anywhere", Toast.LENGTH_SHORT).show()
     }
 

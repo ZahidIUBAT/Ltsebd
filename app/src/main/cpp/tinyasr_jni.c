@@ -1,6 +1,6 @@
 /*
  * tinyasr_jni.c - original JNI shim written against the upstream TinyASR
- * C API v10 (include/tinyasr.h, include/tinylid.h, Apache-2.0,
+ * C API v10 (include/tinyasr.h, Apache-2.0,
  * https://github.com/dkaraush/tinyasr). Nothing here is copied from
  * Telegram-Android (GPL-2.0) or from any other app's JNI layer.
  *
@@ -27,7 +27,6 @@
 
 #include <android/log.h>
 
-#include "tinylid.h"
 #include "tinyasr.h"
 
 #define TAG "tinyasr_engine"
@@ -317,79 +316,3 @@ JNIEXPORT void JNICALL ENGINE(nativeFileFree)(JNIEnv *env, jclass clazz, jlong f
     tinyasr_file_free((tinyasr_file *)(uintptr_t)file);
 }
 
-/* ------------------------------------------------------------- tinylid API */
-
-JNIEXPORT jlong JNICALL ENGINE(nativeLidLoad)(JNIEnv *env, jclass clazz, jstring modelPath,
-                                              jstring vadPath) {
-    (void)clazz;
-    const char *model = get_cstr(env, modelPath);
-    const char *vad = get_cstr(env, vadPath);
-    if (model == NULL) {
-        LOGE("nativeLidLoad: missing model path");
-        release_cstr(env, modelPath, model);
-        release_cstr(env, vadPath, vad);
-        return 0;
-    }
-
-    uint8_t *model_bytes = NULL;
-    size_t model_len = 0;
-    if (!slurp_file(model, &model_bytes, &model_len)) {
-        LOGE("nativeLidLoad: cannot read %s", model);
-        release_cstr(env, modelPath, model);
-        release_cstr(env, vadPath, vad);
-        return 0;
-    }
-    TinylidModel *lid = tinylid_load(model_bytes, model_len);
-    free(model_bytes);
-    if (lid == NULL) {
-        LOGE("tinylid_load failed for %s", model);
-        release_cstr(env, modelPath, model);
-        release_cstr(env, vadPath, vad);
-        return 0;
-    }
-
-    /* VAD lets tinylid_detect hear only the speech stretches. Optional but
-     * strongly recommended by upstream; failure is not fatal. */
-    if (vad != NULL && vad[0] != '\0') {
-        uint8_t *vad_bytes = NULL;
-        size_t vad_len = 0;
-        if (slurp_file(vad, &vad_bytes, &vad_len)) {
-            if (tinylid_set_vad(lid, vad_bytes, vad_len) != 0) {
-                LOGE("tinylid_set_vad rejected %s (continuing without VAD)", vad);
-            }
-            free(vad_bytes);
-        }
-    }
-    release_cstr(env, modelPath, model);
-    release_cstr(env, vadPath, vad);
-    return (jlong)(intptr_t)lid;
-}
-
-JNIEXPORT jstring JNICALL ENGINE(nativeLidDetect)(JNIEnv *env, jclass clazz, jlong lid,
-                                                  jbyteArray pcm, jstring candidates) {
-    (void)clazz;
-    float *samples = NULL;
-    size_t n = 0;
-    if (!pcm_bytes_to_float(env, pcm, &samples, &n)) {
-        return str_or_empty(env, NULL);
-    }
-    const char *cand = get_cstr(env, candidates);
-    char lang[32];
-    lang[0] = '\0';
-    float p = 0.0f;
-    /* 1 = a candidate language was picked; 0 = no speech. */
-    int32_t r = tinylid_detect((const TinylidModel *)(uintptr_t)lid, samples, n,
-                               cand != NULL ? cand : "", lang, sizeof lang, &p);
-    release_cstr(env, candidates, cand);
-    free(samples);
-    if (r != 1) {
-        return str_or_empty(env, NULL);
-    }
-    return str_or_empty(env, lang);
-}
-
-JNIEXPORT void JNICALL ENGINE(nativeLidFree)(JNIEnv *env, jclass clazz, jlong lid) {
-    (void)env;
-    (void)clazz;
-    tinylid_free((TinylidModel *)(uintptr_t)lid);
-}
