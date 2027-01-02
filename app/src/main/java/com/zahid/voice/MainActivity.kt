@@ -28,8 +28,8 @@ import android.widget.TextView
 import android.widget.Toast
 
 /**
- * LtsEBD home screen (Bangla-only voice keyboard app):
- *  - standalone Bangla dictation (speak → editable transcript → copy/share)
+ * LtsEBD home screen (offline voice keyboard app):
+ *  - standalone dictation in the selected language (বাংলা/English/Deutsch)
  *  - enable/switch-to the LtsEBD keyboard (voice typing anywhere)
  *  - floating mic overlay (draggable bubble → popup dictation → clipboard)
  *
@@ -50,6 +50,11 @@ class MainActivity : Activity() {
     private lateinit var overlayButton: Button
     private lateinit var enableKeyboardButton: Button
     private lateinit var switchKeyboardButton: Button
+    private lateinit var keyboardStatusDetail: TextView
+    private var dictLang: Lang = Lang.BN
+    private lateinit var langBnButton: Button
+    private lateinit var langEnButton: Button
+    private lateinit var langDeButton: Button
     private lateinit var transcript: EditText
 
     private var pulseSet: AnimatorSet? = null
@@ -64,6 +69,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        dictLang = KeyboardPrefs.dictationLang(this)
         buildUi()
         prefetchModels()
     }
@@ -93,11 +99,23 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val padding = dp(16)
 
-        val title = TextView(this).apply {
-            text = "LtsEBD — Bangla Voice Keyboard"
-            textSize = 20f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(Color.parseColor("#10222E"))
+        val title = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_hero)
+            val p = dp(20)
+            setPadding(p, p, p, p)
+            addView(TextView(this@MainActivity).apply {
+                text = "LtsEBD"
+                textSize = 28f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(Color.WHITE)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text = "বাংলা · English · Deutsch voice keyboard — 100% offline"
+                textSize = 14f
+                setTextColor(Color.parseColor("#D9F2E8"))
+                setPadding(0, dp(4), 0, 0)
+            })
         }
 
         statusDot = View(this).apply {
@@ -108,7 +126,7 @@ class MainActivity : Activity() {
         statusDot.layoutParams = dotParams
 
         statusText = TextView(this).apply {
-            text = "Bangla-only voice typing, fully offline (models bundled). " +
+            text = "Bangla · English · Deutsch voice typing, fully offline (models bundled). " +
                 "On Xiaomi/HyperOS allow Autostart + Battery \"No restrictions\" for this app, " +
                 "and \"Display over other apps\" for the floating mic."
             textSize = 14f
@@ -167,10 +185,18 @@ class MainActivity : Activity() {
         }
 
         val speakCard = cardColumn()
-        speakCard.addView(sectionLabel("BANGLA DICTATION"))
+        speakCard.addView(sectionLabel("DICTATION LANGUAGE"))
+        val langRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        langBnButton = langChip("বাংলা") { setDictLang(Lang.BN) }
+        langEnButton = langChip("English") { setDictLang(Lang.EN) }
+        langDeButton = langChip("Deutsch") { setDictLang(Lang.DE) }
+        langRow.addView(langBnButton)
+        langRow.addView(langEnButton)
+        langRow.addView(langDeButton)
+        speakCard.addView(langRow)
         speakCard.addView(micButton)
         speakCard.addView(secondPassBox)
-        speakCard.addView(hintText("Or switch to the LtsEBD keyboard in any app and tap its 🎤 — text goes straight into the field you are typing in."))
+        speakCard.addView(hintText("Or switch to the LtsEBD keyboard in any app and tap its 🎤 — text goes straight into the field you are typing in. The keyboard mic follows its layout language."))
 
         enableKeyboardButton = menuButton("Enable LtsEBD keyboard") { openImeSettings() }
         switchKeyboardButton = menuButton("Choose input method") { showImePicker() }
@@ -180,34 +206,18 @@ class MainActivity : Activity() {
         keyboardCard.addView(sectionLabel("KEYBOARD & FLOATING MIC"))
         keyboardCard.addView(enableKeyboardButton)
         keyboardCard.addView(switchKeyboardButton)
+        keyboardStatusDetail = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#5E7280"))
+            setPadding(0, dp(4), 0, dp(2))
+        }
+        keyboardCard.addView(keyboardStatusDetail)
         keyboardCard.addView(overlayButton)
 
-        val appContext = applicationContext
-        val suggestionsBox = CheckBox(this).apply {
-            text = "Word suggestions above the keys"
-            isChecked = KeyboardPrefs.suggestions(appContext)
-            setOnCheckedChangeListener { _, checked ->
-                KeyboardPrefs.setSuggestions(appContext, checked)
-            }
+        val keyboardSettingsButton = menuButton("Keyboard settings") {
+            startActivity(Intent(this, ImeSettingsActivity::class.java))
         }
-        val autocorrectBox = CheckBox(this).apply {
-            text = "Autocorrect while typing (on Space)"
-            isChecked = KeyboardPrefs.autocorrect(appContext)
-            setOnCheckedChangeListener { _, checked ->
-                KeyboardPrefs.setAutocorrect(appContext, checked)
-            }
-        }
-        val previewBox = CheckBox(this).apply {
-            text = "Key pop-up preview & vibration"
-            isChecked = KeyboardPrefs.keyPreview(appContext) && KeyboardPrefs.haptics(appContext)
-            setOnCheckedChangeListener { _, checked ->
-                KeyboardPrefs.setKeyPreview(appContext, checked)
-                KeyboardPrefs.setHaptics(appContext, checked)
-            }
-        }
-        keyboardCard.addView(suggestionsBox)
-        keyboardCard.addView(autocorrectBox)
-        keyboardCard.addView(previewBox)
+        keyboardCard.addView(keyboardSettingsButton)
         keyboardCard.addView(hintText("Floating mic: drag the 🎤 bubble over any app, tap it and speak Bangla — the text is copied so you can paste anywhere. Everything LtsEBD copies lands in the keyboard clipboard history (📋 key)."))
 
         transcript = EditText(this).apply {
@@ -267,6 +277,7 @@ class MainActivity : Activity() {
         setListeningUi(false)
         updateOverlayButton()
         updateKeyboardStatus()
+        refreshLangChips()
     }
 
     private fun cardColumn(): LinearLayout {
@@ -459,7 +470,7 @@ class MainActivity : Activity() {
                     dictating = true
                     setBusy(false)
                     setListeningUi(true)
-                    statusText.text = "Listening (বাংলা)…"
+                    statusText.text = "Listening (${lang.displayName})… speak now."
                 }
             }
 
@@ -482,7 +493,7 @@ class MainActivity : Activity() {
                     statusText.text = if (text.isBlank()) {
                         "Nothing heard — try again."
                     } else {
-                        "Done (বাংলা)."
+                        "Done (${lang.displayName})."
                     }
                 }
             }
@@ -506,7 +517,7 @@ class MainActivity : Activity() {
         }).also { session = it }
 
         engine.secondPass = secondPassBox.isChecked
-        engine.start(Lang.BN)
+        engine.start(dictLang)
     }
 
     private fun combine(base: String, next: String): String {
@@ -548,11 +559,23 @@ class MainActivity : Activity() {
     // ------------------------------------------------- keyboard & overlay tools
 
     private fun openImeSettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
-        } catch (t: Throwable) {
-            Toast.makeText(this, "Open Settings → Additional settings → Keyboard to enable LtsEBD", Toast.LENGTH_LONG).show()
+        val candidates = listOf(
+            Intent(Settings.ACTION_INPUT_METHOD_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (intent in candidates) {
+            try {
+                startActivity(intent)
+                return
+            } catch (t: Throwable) {
+                // HyperOS builds differ; try the next destination.
+            }
         }
+        Toast.makeText(
+            this,
+            "Open Settings → Additional settings → Languages & input → Manage keyboards, then turn on LtsEBD",
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun showImePicker() {
@@ -561,6 +584,37 @@ class MainActivity : Activity() {
     }
 
     /** Reflects system keyboard state on the two keyboard buttons (enabled? currently selected?). */
+    private fun langChip(label: String, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            isAllCaps = false
+            text = label
+            textSize = 15f
+            setOnClickListener { onClick() }
+            val params = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            params.setMargins(dp(3), dp(2), dp(3), dp(6))
+            layoutParams = params
+        }
+    }
+
+    private fun setDictLang(lang: Lang) {
+        dictLang = lang
+        KeyboardPrefs.setDictationLang(this, lang)
+        refreshLangChips()
+    }
+
+    private fun refreshLangChips() {
+        if (!::langBnButton.isInitialized) return
+        langBnButton.setBackgroundResource(
+            if (dictLang == Lang.BN) R.drawable.bg_chip_selected else R.drawable.bg_chip
+        )
+        langEnButton.setBackgroundResource(
+            if (dictLang == Lang.EN) R.drawable.bg_chip_selected else R.drawable.bg_chip
+        )
+        langDeButton.setBackgroundResource(
+            if (dictLang == Lang.DE) R.drawable.bg_chip_selected else R.drawable.bg_chip
+        )
+    }
+
     private fun updateKeyboardStatus() {
         if (!::enableKeyboardButton.isInitialized || !::switchKeyboardButton.isInitialized) return
         val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
@@ -576,6 +630,14 @@ class MainActivity : Activity() {
             "Current keyboard: LtsEBD ✓"
         } else {
             "Choose input method"
+        }
+        if (::keyboardStatusDetail.isInitialized) {
+            keyboardStatusDetail.text =
+                "System recognition: " + if (enabled) {
+                    "keyboard found ✓"
+                } else {
+                    "keyboard NOT found — reinstall the latest APK, then reopen this screen"
+                }
         }
     }
 

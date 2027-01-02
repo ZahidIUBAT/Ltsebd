@@ -18,12 +18,14 @@ set -euo pipefail
 OUT="/tmp/tinyasr-models"
 GZ_ONLY=0
 BN_ONLY=0
+NO_LID=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --to) OUT="$2"; shift 2 ;;
         --gz-only) GZ_ONLY=1; shift ;;
         --bn-only) BN_ONLY=1; shift ;;
-        -h|--help) echo "Usage: $0 [--to DIR] [--gz-only] [--bn-only]"; exit 0 ;;
+        --no-lid) NO_LID=1; shift ;;
+        -h|--help) echo "Usage: $0 [--to DIR] [--gz-only] [--bn-only] [--no-lid]"; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -63,6 +65,9 @@ printf '%s\n' "$MODELS" | while read -r file sha size; do
             bn.tzf.gz|silero_vad.onnx.gz|tinypar.tpar.gz) ;;
             *) continue ;;
         esac
+    fi
+    if [ "$NO_LID" -eq 1 ] && [ "$file" = "tinylid.bin.gz" ]; then
+        continue
     fi
     gz="$OUT/$file"
     if [ ! -f "$gz" ] || [ "$(sha256_of "$gz")" != "$sha" ]; then

@@ -202,7 +202,7 @@ class FloatingMicService : Service() {
         val padding = dp(16)
 
         val title = TextView(this).apply {
-            text = "LtsEBD Bangla dictation"
+            text = "LtsEBD voice dictation"
             textSize = 17f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor("#10222E"))
@@ -333,7 +333,7 @@ class FloatingMicService : Service() {
                     capturing = true
                     popupMicButton?.text = "⏹ Stop"
                     popupMicButton?.setBackgroundResource(R.drawable.bg_stop_button)
-                    popupStatus?.text = "Listening (Bangla)…"
+                    popupStatus?.text = "Listening… speak now."
                 }
             }
 
@@ -383,7 +383,7 @@ class FloatingMicService : Service() {
             }
         })
         session = engine
-        engine.start(Lang.BN)
+        engine.start(KeyboardPrefs.dictationLang(this))
     }
 
     private fun endSession() {

@@ -4,47 +4,52 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONObject
 
 /**
- * Small clipboard history shared by the app, the floating popup and the
- * keyboard (all run in this app's process, so SharedPreferences is enough).
+ * Clipboard history shared by the app, the floating popup and the keyboard
+ * (all run in this app's process, so SharedPreferences is enough).
  *
  * Entries are added whenever LtsEBD itself copies text (popup auto-copy,
  * app Copy button) and whenever the in-keyboard clipboard panel is opened
  * (the current system clipboard becomes the newest entry when the IME is
- * foreground and may read it). Most-recent-first, de-duplicated, capped.
+ * foreground and may read it). Most-recent-first, de-duplicated, capped;
+ * each entry carries a timestamp so [purgeOlderThan] can enforce the
+ * retention setting from the keyboard settings screen. Storage format is
+ * a JSON array of {"t": text, "ts": epochMs} (v1.0.6 plain strings are
+ * migrated on read with ts = load time).
  */
 object ClipboardHistory {
 
     private const val PREFS = "ltsebd_clipboard"
     private const val KEY_ITEMS = "items_json"
-    private const val MAX_ITEMS = 12
+    private const val MAX_ITEMS = 30
     private const val MAX_CHARS = 2000
+    private const val DAY_MS = 86_400_000L
 
-    fun load(context: Context): List<String> {
-        val raw = prefs(context).getString(KEY_ITEMS, null) ?: return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            (0 until array.length()).mapNotNull { i ->
-                array.optString(i).takeIf { it.isNotBlank() }
-            }
-        } catch (t: Throwable) {
-            emptyList()
-        }
-    }
+    fun load(context: Context): List<String> = loadEntries(context).map { it.first }
 
     fun add(context: Context, text: String?) {
         val clean = text?.trim().orEmpty()
         if (clean.isEmpty()) return
-        val items = load(context).toMutableList()
-        items.removeAll { it == clean }
-        items.add(0, clean.take(MAX_CHARS))
-        while (items.size > MAX_ITEMS) items.removeAt(items.lastIndex)
-        save(context, items)
+        val entries = loadEntries(context).toMutableList()
+        entries.removeAll { it.first == clean }
+        entries.add(0, clean.take(MAX_CHARS) to System.currentTimeMillis())
+        while (entries.size > MAX_ITEMS) entries.removeAt(entries.lastIndex)
+        save(context, entries)
     }
 
     fun remove(context: Context, text: String) {
-        save(context, load(context).filter { it != text })
+        save(context, loadEntries(context).filter { it.first != text })
+    }
+
+    /** Drops entries older than [days] days (0 = keep forever). */
+    fun purgeOlderThan(context: Context, days: Int) {
+        if (days <= 0) return
+        val cutoff = System.currentTimeMillis() - days.toLong() * DAY_MS
+        val entries = loadEntries(context)
+        val kept = entries.filter { it.second >= cutoff }
+        if (kept.size != entries.size) save(context, kept)
     }
 
     fun clear(context: Context) {
@@ -71,9 +76,30 @@ object ClipboardHistory {
         currentClipText(context)?.let { add(context, it) }
     }
 
-    private fun save(context: Context, items: List<String>) {
+    private fun loadEntries(context: Context): List<Pair<String, Long>> {
+        val raw = prefs(context).getString(KEY_ITEMS, null) ?: return emptyList()
+        val now = System.currentTimeMillis()
+        return try {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { i ->
+                when (val item = array.opt(i)) {
+                    is JSONObject -> item.optString("t")
+                        .takeIf { it.isNotBlank() }
+                        ?.let { it to item.optLong("ts", now) }
+                    is String -> item.takeIf { it.isNotBlank() }?.let { it to now }
+                    else -> null
+                }
+            }
+        } catch (t: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun save(context: Context, entries: List<Pair<String, Long>>) {
         val array = JSONArray()
-        items.forEach { array.put(it) }
+        entries.forEach { (text, ts) ->
+            array.put(JSONObject().put("t", text).put("ts", ts))
+        }
         prefs(context).edit().putString(KEY_ITEMS, array.toString()).apply()
     }
 

@@ -1,10 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- LtsEBD keyboard declaration. Bangla-only product: a single bn subtype;
-     the keyboard itself switches Bangla / English / symbols layouts. -->
+<!-- LtsEBD keyboard: three subtypes (Bangla / English / Deutsch). The
+     in-keyboard layout switcher (bottom-left key or long-press Space)
+     moves between the typing layouts; voice dictation follows the active
+     layout's language. settingsActivity gives the system keyboard
+     settings a gear icon into our own preferences screen. -->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity=".ImeSettingsActivity"
     android:supportsSwitchingToNextInputMethod="true">
     <subtype
+        android:icon="@drawable/ic_mic_white"
         android:label="@string/lang_bn"
         android:languageTag="bn"
         android:imeSubtypeLocale="bn_BD" />
+    <subtype
+        android:icon="@drawable/ic_mic_white"
+        android:label="@string/lang_en"
+        android:languageTag="en"
+        android:imeSubtypeLocale="en_US" />
+    <subtype
+        android:icon="@drawable/ic_mic_white"
+        android:label="@string/lang_de"
+        android:languageTag="de"
+        android:imeSubtypeLocale="de_DE" />
 </input-method>

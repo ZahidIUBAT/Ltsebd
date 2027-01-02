@@ -30,10 +30,20 @@
             </intent-filter>
         </activity>
 
-        <!-- Full Bangla voice keyboard (IME): typing layouts + voice toolbar. -->
+        <!-- Keyboard settings (gear icon in system keyboard settings). -->
+        <activity
+            android:name=".ImeSettingsActivity"
+            android:label="@string/ime_settings_label"
+            android:exported="true" />
+
+        <!-- Full voice keyboard (IME): Bangla/English/Deutsch layouts + voice toolbar.
+             icon + directBootAware mirror mainstream IME declarations and help
+             some OEM settings pickers list the IME reliably. -->
         <service
             android:name=".VoiceKeyboardService"
+            android:directBootAware="true"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher"
             android:label="@string/keyboard_label"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
@@ -44,7 +54,7 @@
                 android:resource="@xml/method" />
         </service>
 
-        <!-- Floating Bangla dictation bubble + popup (clipboard output). -->
+        <!-- Floating voice dictation bubble + popup (clipboard output). -->
         <service
             android:name=".FloatingMicService"
             android:exported="false"

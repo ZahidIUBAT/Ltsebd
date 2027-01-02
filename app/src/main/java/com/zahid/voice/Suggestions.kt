@@ -3,9 +3,8 @@ package com.zahid.voice
 /**
  * Tiny on-device word suggestions for the LtsEBD keyboard.
  *
- * Two curated frequency-ordered vocabularies (common Bengali words incl.
- * verb forms, and common English words used while typing English words on
- * the Bangla keyboard). Suggestions are prefix completions first, then
+ * Three curated frequency-ordered vocabularies (common Bengali words incl.
+ * verb forms, common English words, and common German words). Suggestions are prefix completions first, then
  * one-edit-distance neighbours (substitution / insertion / deletion /
  * adjacent transposition) — computed on UTF-16 units, which is exact for
  * the BMP Bengali block these words use.
@@ -23,29 +22,37 @@ object SuggestionEngine {
     private const val ENGLISH_RAW =
         "the of and a an to in is are was were be been being am do does did have has had will would shall should can could may might must i you he she it we they me him her us them my your his its our their this that these those there here where when why how what which who whom whose whatever whoever whenever wherever however therefore moreover nevertheless otherwise instead also too very quite rather just only even still already yet ever never always often sometimes usually generally really actually finally recently probably perhaps maybe almost nearly mainly mainly mostly especially particularly certainly definitely surely probably perhaps yes no not okay ok please thank thanks sorry hello hi good morning afternoon evening night welcome goodbye bye see you later tomorrow today yesterday now then later soon early late before after above below under over between among through during without within along across behind beyond plus except but or nor for so yet both either neither each every all any some none one two three first second third new old big small long short high low great little own other same different young early hard easy important public private strong weak free full sure certain clear special able ready fine happy sad angry tired hungry busy safe healthy sick dead alive beautiful pretty poor rich kind friendly serious funny true false right wrong correct sure ready available hello phone message call text email whatsapp facebook internet photo video song movie music book school college university teacher student friend family father mother brother sister son daughter child baby man woman boy girl people person human country city village home house room door window table chair bed kitchen garden market shop store road street car bus train rickshaw bicycle boat plane ship river sea mountain rain cloud sun moon star sky earth water food rice fish meat vegetable fruit mango banana milk tea coffee bread egg money price cost price work job business office factory farmer doctor engineer lawyer teacher driver worker service help support question answer problem story news information history language bangla english word words sentence letter letters paper pen pencil mobile computer laptop app application picture image picture name number address phone number time day days week month months year years hour hours minute minutes second today tomorrow yesterday morning afternoon evening night time weather hot cold warm cool heavy light fast slow easy difficult hard simple strong weak happy sad good bad great small big long short high low young old new different same important public private main special common general first last next previous other another more most less least many much few little some any every each all both few several own certain sure available ready able free full true false real right wrong correct wrong good morning please thank thanks sorry yes no ok hello hi welcome goodbye"
 
+    private const val GERMAN_RAW =
+        "der die das und oder aber denn ich du er sie es wir ihr sie mich dich sich uns euch mein dein sein ihr unser euer kein keine ist sind war waren bin bist seid habe hast hat haben hatte wird werden kann können muss müssen soll sollen will wollen möchte möchten mag magst mögen brauche brauchst braucht brauchen weiß weißt weiß wissen denke denkst denkt denken glaube glaubt hofft hoffen hoffe warte wartet warten gehe gehst geht gehen komme kommst kommt kommen sehe siehst sieht sehen höre hörst hört hören sage sagst sagt sagen mache machst macht machen gebe gibst gibt geben nehme nimmst nimmt nehmen kaufe kaufst kauft kaufen verkaufe verkauft verkaufen arbeite arbeitest arbeitet arbeiten wohne wohnst wohnt wohnen lebe lebst lebt leben lerne lernst lernt lernen spiele spielst spielt spielen lese liest lesen schreibe schreibst schreibt schreiben fahre fährst fährt fahren laufe läufst läuft laufen esse isst essen trinke trinkst trinkt trinken schlafe schläfst schläft schlafen stehe steht stehen sitze sitzt sitzen liege liegt liegen lache lacht lachen weine weint weinen liebe liebt lieben hasse hasst hassen suche sucht suchen finde findet finden beginne beginnt beginnen ende endet enden fange fängt fangen bleibe bleibt bleiben laufe renne rennt laufen springe springt spielen rufe ruft rufen antworte antwortet antworten frage fragt fragen erzähle erzählt erzählen erkläre erklärt erklären beschreibe beschreibt beschreiben übersetze übersetzt übersetzen danke bitte ja nein nicht auch nur schon noch immer nie oft manchmal selten heute morgen gestern jetzt dann später früher bald gleich sofort gerade erst bereits endlich vielleicht wahrscheinlich sicher natürlich wirklich eigentlich besonders vor allem zum beispiel und so weiter Haus Schule Arbeit Zeit Tag Nacht Woche Monat Jahr Wasser Essen Brot Auto Zug Telefon Computer Internet Frau Mann Kind Mädchen Junge Freund Familie Vater Mutter Bruder Schwester Mensch Leute Land Stadt Dorf Straße Geschäft Markt Geld Preis Buch Brief Bild Foto Musik Film Spiel Wetter Regen Sonne Mond Sterne Himmel Berg Fluss Meer Baum Blume Garten Tier Hund Katze Vogel Fisch Arzt Krankenhaus Medikament Krankheit Schmerzen Kopf Herz Hand Auge Ohr Mund Nase Haar Körper Klasse Lehrer Schüler Universität Sprache Deutsch Englisch Wort Satz Frage Antwort Problem Geschichte Nachricht Information Beruf Firma Restaurant Hotel Bahnhof Flughafen Wetter Temperatur Sommer Winter Frühling Herbst Frühstück Mittag Abendessen Kaffee Tee Milch Zucker Salz Pfeffer Fleisch Fisch Gemüse Obst Apfel Banane Brot Kuchen gut schlecht groß klein neu alt schön schwer leicht einfach schwierig wichtig stark schwach warm kalt heiß langsam schnell lang kurz hoch tief voll leer frei sicher bereit glücklich traurig müde krank gesund hungrig durstig beschäftigt ruhig laut leise hell dunkel sauber dreckig teuer billig voll leer offen geschlossen richtig falsch wahr wichtig möglich unmöglich nötig unnötig klar deutlich genau besonders allgemein üblich erste zweite dritte letzte nächste vorherige andere weitere mehr weniger viele wenige manche jede jeder alle alles etwas nichts jemand niemand jeder einmal zweimal immer wieder zusammen allein miteinander füreinander gegeneinander ohne mit von zu bei nach vor über unter zwischen hinter neben an auf in aus durch für gegen um entlang bis seit während wegen trotz statt anstatt"
+
     /** Frequency-ordered vocabularies, de-duplicated preserving order. */
     val BENGALI: List<String> = dedupe(BENGALI_RAW)
     val ENGLISH: List<String> = dedupe(ENGLISH_RAW)
+    val GERMAN: List<String> = dedupe(GERMAN_RAW)
 
     private fun dedupe(raw: String): List<String> =
         raw.split(' ').filter { it.isNotBlank() }.distinct()
 
-    fun dictionary(bengali: Boolean): List<String> = if (bengali) BENGALI else ENGLISH
+    fun dictionary(lang: Lang): List<String> = when (lang) {
+        Lang.BN -> BENGALI
+        Lang.EN -> ENGLISH
+        Lang.DE -> GERMAN
+    }
 
-    private fun normalize(word: String, bengali: Boolean): String =
-        if (bengali) word.trim() else word.trim().lowercase()
+    private fun normalize(word: String, lang: Lang): String =
+        if (lang == Lang.BN) word.trim() else word.trim().lowercase()
 
-    fun contains(word: String, bengali: Boolean): Boolean =
-        dictionary(bengali).contains(normalize(word, bengali))
+    fun contains(word: String, lang: Lang): Boolean =
+        dictionary(lang).contains(normalize(word, lang))
 
     /**
      * Up to [max] candidates for the (possibly incomplete) [word]:
      * prefix completions in frequency order, then one-edit neighbours.
      * An empty word yields the most frequent words (starter suggestions).
      */
-    fun suggest(word: String, bengali: Boolean, max: Int = 3): List<String> {
-        val dict = dictionary(bengali)
-        val w = normalize(word, bengali)
+    fun suggest(word: String, lang: Lang, max: Int = 3): List<String> {
+        val dict = dictionary(lang)
+        val w = normalize(word, lang)
         if (w.isEmpty()) return dict.take(max)
         val out = mutableListOf<String>()
         for (candidate in dict) {
@@ -64,10 +71,10 @@ object SuggestionEngine {
     }
 
     /** Best autocorrect candidate: first one-edit neighbour in frequency order, or null. */
-    fun fuzzyBest(word: String, bengali: Boolean): String? {
-        val w = normalize(word, bengali)
+    fun fuzzyBest(word: String, lang: Lang): String? {
+        val w = normalize(word, lang)
         if (w.length < 4) return null
-        return dictionary(bengali).firstOrNull { it != w && withinOneEdit(w, it) }
+        return dictionary(lang).firstOrNull { it != w && withinOneEdit(w, it) }
     }
 
     /** True when [b] is [a] with one substitution, insertion, deletion, or adjacent swap. */
