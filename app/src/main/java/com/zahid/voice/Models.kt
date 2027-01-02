@@ -3,7 +3,8 @@ package com.zahid.voice
 import java.io.File
 
 /**
- * The three languages this app ships: Bengali, English, German.
+ * Languages known to the upstream catalog. LtsEBD ships Bangla only
+ * (see [ModelCatalog.PACKS]); EN/DE codes remain for documentation.
  *
  * TinyASR C API v10 takes exactly ONE language code per recognition session
  * ("bn" | "en" | "de"); there is no multi-language or code-switching pass.
@@ -82,25 +83,18 @@ object ModelCatalog {
         compressedBytes = 714_826L
     )
 
-    /** Language -> its INT4 recognizer pack. One pack may name extra languages (fr, ru, uk) that this app ignores. */
+    /**
+     * Language -> its INT4 recognizer pack. LtsEBD ships Bangla only:
+     * the other packs (en-ru-uk / fr-de) and tinylid are no longer bundled,
+     * which keeps the APK at ~42 MB. [Lang] codes for en/de remain only as
+     * documentation of the upstream catalog.
+     */
     val PACKS: Map<Lang, ModelFile> = mapOf(
         Lang.BN to ModelFile(
             remoteName = "bn.tzf.gz",
             localName = "bn.tzf",
             sha256 = "acf676cdf33b97072f83224a5af7af105f1a4d86d7e448b6a4afc5d387cba791",
             compressedBytes = 35_834_382L
-        ),
-        Lang.EN to ModelFile(
-            remoteName = "en-ru-uk.tzf.gz",
-            localName = "en-ru-uk.tzf",
-            sha256 = "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
-            compressedBytes = 33_400_935L
-        ),
-        Lang.DE to ModelFile(
-            remoteName = "fr-de.tzf.gz",
-            localName = "fr-de.tzf",
-            sha256 = "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226",
-            compressedBytes = 32_274_593L
         )
     )
 

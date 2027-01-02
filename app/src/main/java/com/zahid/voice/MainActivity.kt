@@ -11,29 +11,30 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.RadioButton
-import android.text.InputType
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 
 /**
- * Standalone dictation UI: language chips (বাংলা / English / Deutsch / Auto),
- * microphone toggle, editable transcript with Copy / Share / Clear.
+ * LtsEBD home screen (Bangla-only voice keyboard app):
+ *  - standalone Bangla dictation (speak → editable transcript → copy/share)
+ *  - enable/switch-to the LtsEBD keyboard (voice typing anywhere)
+ *  - floating mic overlay (draggable bubble → popup dictation → clipboard)
  *
- * On first launch the bundled model packs are unpacked from APK assets
- * on a background thread so that no dictation session has to wait on
- * preparation mid-speech. The app has no INTERNET permission: audio and
- * transcripts never leave the device.
- *
+ * The Bangla model pack is bundled in APK assets and unpacked on first
+ * launch; the app has no INTERNET permission and works fully offline.
  * UI is built programmatically (no AndroidX dependency in this app).
  * Motion: the status dot pulses while dictating, a progress bar shows
  * while models prepare, and the mic button swaps icon/color between
@@ -44,17 +45,14 @@ class MainActivity : Activity() {
     private lateinit var statusDot: View
     private lateinit var statusText: TextView
     private lateinit var progressBar: ProgressBar
-    private lateinit var radioBn: RadioButton
-    private lateinit var radioEn: RadioButton
-    private lateinit var radioDe: RadioButton
-    private lateinit var radioAuto: RadioButton
     private lateinit var secondPassBox: CheckBox
     private lateinit var micButton: Button
+    private lateinit var overlayButton: Button
     private lateinit var transcript: EditText
 
     private var pulseSet: AnimatorSet? = null
-
     private var session: VoiceSession? = null
+    private var overlayRunning = false
 
     @Volatile
     private var dictating = false
@@ -66,6 +64,11 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         buildUi()
         prefetchModels()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateOverlayButton()
     }
 
     override fun onStop() {
@@ -88,7 +91,7 @@ class MainActivity : Activity() {
         val padding = dp(16)
 
         val title = TextView(this).apply {
-            text = "LtsEBD — Voice Typing (bn · en · de)"
+            text = "LtsEBD — Bangla Voice Keyboard"
             textSize = 20f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(Color.parseColor("#10222E"))
@@ -102,9 +105,9 @@ class MainActivity : Activity() {
         statusDot.layoutParams = dotParams
 
         statusText = TextView(this).apply {
-            text = "Models are bundled in the app — works fully offline, no internet needed. " +
-                "On Xiaomi/HyperOS, also allow Autostart and set Battery saver to " +
-                "\"No restrictions\" for this app so dictation is not killed in the background."
+            text = "Bangla-only voice typing, fully offline (models bundled). " +
+                "On Xiaomi/HyperOS allow Autostart + Battery \"No restrictions\" for this app, " +
+                "and \"Display over other apps\" for the floating mic."
             textSize = 14f
             setTextColor(Color.parseColor("#24404A"))
         }
@@ -139,43 +142,8 @@ class MainActivity : Activity() {
         progressParams.setMargins(dp(4), dp(8), dp(4), 0)
         progressBar.layoutParams = progressParams
 
-        radioBn = radioButton(Lang.BN.displayName)
-        radioEn = radioButton(Lang.EN.displayName)
-        radioDe = radioButton(Lang.DE.displayName)
-        radioAuto = radioButton("Auto")
-        val allRadios = listOf(radioBn, radioEn, radioDe, radioAuto)
-        for (radio in allRadios) {
-            radio.setOnClickListener {
-                for (other in allRadios) {
-                    if (other !== radio) other.isChecked = false
-                }
-            }
-        }
-        radioAuto.isChecked = true
-        val radioRow1 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(radioBn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(radioEn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        val radioRow2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(radioDe, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(radioAuto, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }
-
-        secondPassBox = CheckBox(this).apply {
-            text = "High-accuracy second pass (slower, uses more battery)"
-            textSize = 14f
-            isChecked = true
-        }
-
-        val languageCard = cardColumn()
-        languageCard.addView(sectionLabel("LANGUAGE"))
-        languageCard.addView(radioRow1)
-        languageCard.addView(radioRow2)
-        languageCard.addView(secondPassBox)
-
         micButton = Button(this).apply {
+            isAllCaps = false
             textSize = 18f
             setTextColor(Color.WHITE)
             setOnClickListener { toggleMic() }
@@ -186,11 +154,34 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams.MATCH_PARENT,
             dp(58)
         )
-        micParams.setMargins(0, dp(14), 0, 0)
+        micParams.setMargins(0, dp(12), 0, 0)
         micButton.layoutParams = micParams
 
+        secondPassBox = CheckBox(this).apply {
+            text = "High-accuracy second pass (slower, uses more battery)"
+            textSize = 14f
+            isChecked = true
+        }
+
+        val speakCard = cardColumn()
+        speakCard.addView(sectionLabel("BANGLA DICTATION"))
+        speakCard.addView(micButton)
+        speakCard.addView(secondPassBox)
+        speakCard.addView(hintText("Or switch to the LtsEBD keyboard in any app and tap its 🎤 — text goes straight into the field you are typing in."))
+
+        val enableKeyboardButton = menuButton("Enable LtsEBD keyboard") { openImeSettings() }
+        val switchKeyboardButton = menuButton("Choose input method") { showImePicker() }
+        overlayButton = menuButton("Floating mic overlay: OFF") { toggleOverlay() }
+
+        val keyboardCard = cardColumn()
+        keyboardCard.addView(sectionLabel("KEYBOARD & FLOATING MIC"))
+        keyboardCard.addView(enableKeyboardButton)
+        keyboardCard.addView(switchKeyboardButton)
+        keyboardCard.addView(overlayButton)
+        keyboardCard.addView(hintText("Floating mic: drag the 🎤 bubble over any app, tap it and speak Bangla — the text is copied so you can paste anywhere."))
+
         transcript = EditText(this).apply {
-            hint = "Your transcript appears here — you can edit it before copying or sharing."
+            hint = "আপনার লেখা এখানে আসবে — কপি বা শেয়ার করার আগে এডিট করতে পারবেন।"
             gravity = Gravity.TOP
             minLines = 6
             textSize = 17f
@@ -232,8 +223,8 @@ class MainActivity : Activity() {
             addView(title)
             addView(statusCard)
             addView(progressBar)
-            addView(withTopMargin(languageCard, dp(12)))
-            addView(micButton)
+            addView(withTopMargin(speakCard, dp(12)))
+            addView(withTopMargin(keyboardCard, dp(12)))
             addView(withTopMargin(transcriptCard, dp(12)))
             addView(actions)
         }
@@ -244,6 +235,7 @@ class MainActivity : Activity() {
         }
         setContentView(scroll)
         setListeningUi(false)
+        updateOverlayButton()
     }
 
     private fun cardColumn(): LinearLayout {
@@ -276,23 +268,33 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun radioButton(label: String): RadioButton {
-        return RadioButton(this).apply {
-            text = label
-            textSize = 16f
-            setPadding(dp(4), dp(8), dp(8), dp(8))
+    private fun hintText(text: String): TextView {
+        return TextView(this).apply {
+            this.text = text
+            textSize = 13f
+            setTextColor(Color.parseColor("#5E7280"))
+            setPadding(0, dp(6), 0, 0)
         }
     }
 
-    private fun setRadiosEnabled(enabled: Boolean) {
-        radioBn.isEnabled = enabled
-        radioEn.isEnabled = enabled
-        radioDe.isEnabled = enabled
-        radioAuto.isEnabled = enabled
+    private fun menuButton(label: String, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            isAllCaps = false
+            text = label
+            textSize = 15f
+            setOnClickListener { onClick() }
+            val params = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            params.setMargins(0, dp(4), 0, dp(4))
+            layoutParams = params
+        }
     }
 
     private fun actionButton(label: String, onClick: () -> Unit): Button {
         return Button(this).apply {
+            isAllCaps = false
             text = label
             setOnClickListener { onClick() }
             val params = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -303,13 +305,6 @@ class MainActivity : Activity() {
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    private fun selectedLang(): Lang? = when {
-        radioBn.isChecked -> Lang.BN
-        radioEn.isChecked -> Lang.EN
-        radioDe.isChecked -> Lang.DE
-        else -> null // Auto
-    }
 
     // ------------------------------------------------------------ motion/state
 
@@ -369,7 +364,7 @@ class MainActivity : Activity() {
         message.contains("Preparing") || message.contains("Loading") ||
             message.contains("Detecting") || message.contains("Downloading")
 
-    // -------------------------------------------------------------- behaviour
+    // ------------------------------------------------------------- behaviour
 
     private fun prefetchModels() {
         Thread {
@@ -433,8 +428,7 @@ class MainActivity : Activity() {
                     dictating = true
                     setBusy(false)
                     setListeningUi(true)
-                    setRadiosEnabled(false)
-                    statusText.text = "Listening (${lang.displayName})…"
+                    statusText.text = "Listening (বাংলা)…"
                 }
             }
 
@@ -451,22 +445,14 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     dictating = false
                     setListeningUi(false)
-                    setRadiosEnabled(true)
                     val combined = combine(baseText, text)
                     transcript.setText(combined)
                     transcript.setSelection(combined.length)
                     statusText.text = if (text.isBlank()) {
                         "Nothing heard — try again."
                     } else {
-                        "Done (${lang.displayName})."
+                        "Done (বাংলা)."
                     }
-                }
-            }
-
-            override fun onAutoDetected(lang: Lang) {
-                runOnUiThread {
-                    setBusy(true)
-                    statusText.text = "Detected ${lang.displayName} — loading…"
                 }
             }
 
@@ -474,7 +460,6 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     dictating = false
                     setListeningUi(false)
-                    setRadiosEnabled(true)
                     statusText.text = message
                     Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                 }
@@ -484,14 +469,13 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     dictating = false
                     setListeningUi(false)
-                    setRadiosEnabled(true)
                     statusText.text = "Stopped."
                 }
             }
         }).also { session = it }
 
         engine.secondPass = secondPassBox.isChecked
-        engine.start(selectedLang())
+        engine.start(Lang.BN)
     }
 
     private fun combine(base: String, next: String): String {
@@ -527,6 +511,58 @@ class MainActivity : Activity() {
             putExtra(Intent.EXTRA_SUBJECT, "Voice transcript")
         }
         startActivity(Intent.createChooser(intent, "Share transcript"))
+    }
+
+    // ------------------------------------------------- keyboard & overlay tools
+
+    private fun openImeSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        } catch (t: Throwable) {
+            Toast.makeText(this, "Open Settings → Additional settings → Keyboard to enable LtsEBD", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showImePicker() {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showInputMethodPicker()
+    }
+
+    private fun updateOverlayButton() {
+        if (!::overlayButton.isInitialized) return
+        val granted = Settings.canDrawOverlays(this)
+        overlayButton.text = when {
+            !granted -> "Floating mic overlay: grant permission"
+            overlayRunning -> "Floating mic overlay: ON (tap to stop)"
+            else -> "Floating mic overlay: tap to start"
+        }
+    }
+
+    private fun toggleOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            runCatching { startActivity(intent) }.onFailure {
+                Toast.makeText(this, "Open Settings → Apps → LtsEBD → Display over other apps", Toast.LENGTH_LONG).show()
+            }
+            statusText.text = "Allow \"Display over other apps\" for LtsEBD, then tap the overlay button again."
+            return
+        }
+        val serviceIntent = Intent(this, FloatingMicService::class.java)
+        if (overlayRunning) {
+            stopService(serviceIntent)
+            overlayRunning = false
+            statusText.text = "Floating mic stopped."
+        } else {
+            runCatching { startService(serviceIntent) }.onFailure { error ->
+                Toast.makeText(this, "Could not start floating mic: ${error.message}", Toast.LENGTH_LONG).show()
+                return
+            }
+            overlayRunning = true
+            statusText.text = "Floating mic on — drag the 🎤 bubble anywhere, tap it to dictate Bangla."
+        }
+        updateOverlayButton()
     }
 
     companion object {

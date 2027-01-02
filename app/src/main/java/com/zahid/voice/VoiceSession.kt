@@ -94,7 +94,7 @@ class VoiceSession(context: Context, private val callback: Callback) {
     private var modelsLang: Lang? = null
     private var lidHandle: Long = 0L
     private var sessionHandle: Long = 0L
-    private var sessionLang: Lang = Lang.EN
+    private var sessionLang: Lang = Lang.BN
 
     private val committed = StringBuilder()
     private var partialText = ""
@@ -209,42 +209,18 @@ class VoiceSession(context: Context, private val callback: Callback) {
 
         var recorder: AudioRecord? = null
         try {
-            val lang: Lang
-            if (requested != null) {
-                lang = requested
-                sessionLang = lang
-                loadPack(lang)
-                if (stopRequested) throw Aborted()
-                newSession(lang)
-                callback.onReady(lang)
-                callback.onStatus("Listening (${lang.displayName})…")
-                recorder = createRecorder()
-            } else {
-                // Auto: start capturing immediately so nothing is lost while
-                // tinylid + the detected pack load.
-                recorder = createRecorder()
-                recorderRef = recorder
-                recorder.startRecording()
-                checkState(recorder)
-                capturePrefix(recorder)
-                if (stopRequested) throw Aborted()
-                val prefix = pendingPrefix.toByteArray()
-                pendingPrefix.reset()
-                callback.onStatus("Detecting language…")
-                lang = detectLanguage(prefix)
-                sessionLang = lang
-                callback.onAutoDetected(lang)
-                if (stopRequested) throw Aborted()
-                loadPack(lang)
-                if (stopRequested) throw Aborted()
-                newSession(lang)
-                callback.onReady(lang)
-                callback.onStatus("Listening (${lang.displayName})…")
-                replayPrefix(prefix)
-                // Recorder is already running; fall through to the live loop.
-            }
+            // Bangla-only product: a null request (formerly Auto/tinylid)
+            // collapses to BN; every session uses load-then-record.
+            val lang = requested ?: Lang.BN
+            sessionLang = lang
+            loadPack(lang)
+            if (stopRequested) throw Aborted()
+            newSession(lang)
+            callback.onReady(lang)
+            callback.onStatus("Listening (${lang.displayName})\u2026")
+            recorder = createRecorder()
             recorderRef = recorder
-            captureLoop(recorder, alreadyStarted = requested == null)
+            captureLoop(recorder, alreadyStarted = false)
         } catch (t: Throwable) {
             if (recorder != null) {
                 releaseRecorder(recorder)
@@ -406,8 +382,8 @@ class VoiceSession(context: Context, private val callback: Callback) {
                 Lang.fromCode(code)?.let { return it }
             }
         }
-        // No detector model, or no speech heard: fall back to English.
-        return Lang.EN
+        // No detector model, or no speech heard: fall back to Bangla (only shipped pack).
+        return Lang.BN
     }
 
     private fun runSecondPass(lang: Lang): String? {

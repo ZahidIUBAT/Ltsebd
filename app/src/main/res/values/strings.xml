@@ -2,16 +2,10 @@
 <resources>
     <string name="app_name">LtsEBD</string>
     <string name="keyboard_label">LtsEBD Keyboard</string>
+    <string name="overlay_label">LtsEBD floating mic</string>
 
     <string name="lang_bn">বাংলা</string>
     <string name="lang_en">English</string>
     <string name="lang_de">Deutsch</string>
 
-    <!-- Locales advertised to the system voice-input picker
-         (RecognitionService meta-data "android.speech"). -->
-    <string-array name="recognizer">
-        <item>bn-BD</item>
-        <item>en-US</item>
-        <item>de-DE</item>
-    </string-array>
 </resources>

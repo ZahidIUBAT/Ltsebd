@@ -46,17 +46,18 @@ class ModelManager(context: Context) {
     /** Optional paragraph model; null when it cannot be unpacked (recognition still works). */
     fun ensureParaOrNull(): File? = runCatching { ensure(ModelCatalog.PARA) }.getOrNull()
 
-    /** Optional language-id model for Auto mode; null when unavailable (Auto falls back to English). */
+    /** Optional language-id model (no longer shipped in the Bangla-only APK); null when unavailable. */
     fun ensureLidOrNull(): File? = runCatching { ensure(ModelCatalog.LID) }.getOrNull()
 
     /**
-     * Unpack everything on first launch (3 packs + VAD + optional aux files,
-     * skipping whatever is already unpacked). Reports progress via [onStatus].
-     * Extraction of the ~108 MB bundle takes a few seconds once; later
+     * Unpack everything on first launch (Bangla pack + VAD + paragraphing,
+     * skipping whatever is already unpacked). Reports progress via
+     * [onStatus]. Extraction of the bundle takes a few seconds once; later
      * launches find the files already in place and return immediately.
+     * Bangla-only: iterate the shipped pack map, never Lang.values().
      */
     fun prefetch(onStatus: (String) -> Unit = {}) {
-        for (lang in Lang.values()) {
+        for (lang in ModelCatalog.PACKS.keys) {
             if (!files.isPackReady(lang)) {
                 onStatus("Preparing ${lang.displayName} model…")
                 ensurePack(lang)
@@ -68,10 +69,6 @@ class ModelManager(context: Context) {
         }
         if (!files.para().isFile) {
             ensureParaOrNull()
-        }
-        if (!files.lid().isFile) {
-            onStatus("Preparing auto-language detector…")
-            ensureLidOrNull()
         }
         onStatus("Models ready — fully offline.")
     }

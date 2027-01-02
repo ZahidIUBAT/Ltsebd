@@ -8,24 +8,35 @@
 #
 # Default mode also gunzips: for host-side verification (verification/verify.c).
 # --gz-only keeps just the verified .gz files: CI uses it to bundle the packs
-# into app/src/main/assets/models/ so the APK works fully offline (the app
+# into app/src/main/assets/models/ so the APK works fully offline.
+# --bn-only bundles just bn + VAD + tinypar (the LtsEBD Bangla-only APK).
+# The app
 # unpacks them into filesDir/tinyasr/ on first launch; see ModelManager.kt).
 
 set -euo pipefail
 
 OUT="/tmp/tinyasr-models"
 GZ_ONLY=0
+BN_ONLY=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --to) OUT="$2"; shift 2 ;;
         --gz-only) GZ_ONLY=1; shift ;;
-        -h|--help) echo "Usage: $0 [--to DIR] [--gz-only]"; exit 0 ;;
+        --bn-only) BN_ONLY=1; shift ;;
+        -h|--help) echo "Usage: $0 [--to DIR] [--gz-only] [--bn-only]"; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
 
 BASE="https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models"
 mkdir -p "$OUT"
+if [ "$BN_ONLY" -eq 1 ]; then
+    # Drop any non-Bangla packs left in a restored CI cache / reused dir so
+    # the bundled APK really stays Bangla-only.
+    rm -f "$OUT/en-ru-uk.tzf.gz" "$OUT/en-ru-uk.tzf" \
+          "$OUT/fr-de.tzf.gz" "$OUT/fr-de.tzf" \
+          "$OUT/tinylid.bin.gz" "$OUT/tinylid.bin"
+fi
 
 sha256_of() {
     if command -v sha256sum >/dev/null 2>&1; then
@@ -47,6 +58,12 @@ tinypar.tpar.gz cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50
 
 printf '%s\n' "$MODELS" | while read -r file sha size; do
     [ -n "$file" ] || continue
+    if [ "$BN_ONLY" -eq 1 ]; then
+        case "$file" in
+            bn.tzf.gz|silero_vad.onnx.gz|tinypar.tpar.gz) ;;
+            *) continue ;;
+        esac
+    fi
     gz="$OUT/$file"
     if [ ! -f "$gz" ] || [ "$(sha256_of "$gz")" != "$sha" ]; then
         echo "==> downloading $file ($size bytes)"

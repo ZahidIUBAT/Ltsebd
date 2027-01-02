@@ -130,13 +130,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: app/src/main/assets/models
-          key: bundled-models-v1-${{ hashFiles('scripts/fetch-models.sh') }}
+          key: bundled-models-v2-${{ hashFiles('scripts/fetch-models.sh') }}
           restore-keys: |
-            bundled-models-v1-
+            bundled-models-v2-
 
       - name: Bundle speech models into APK assets (fully offline)
         shell: bash
-        run: ./scripts/fetch-models.sh --gz-only --to app/src/main/assets/models
+        run: ./scripts/fetch-models.sh --gz-only --bn-only --to app/src/main/assets/models
 
       - name: Build TinyASR engine (arm64 static library)
         shell: bash
@@ -206,12 +206,12 @@ jobs:
           echo "JNI exports found: $jni_count (expected 17)"
           [[ "$jni_count" == "17" ]] || { echo "::error::Expected 17 JNI exports, found $jni_count"; exit 1; }
 
-          asset_count="$(unzip -l "$apk" | grep -cE 'assets/models/((bn|en-ru-uk|fr-de)\.tzf|silero_vad\.onnx|tinylid\.bin|tinypar\.tpar)(\.gz)?' || true)"
-          echo "Bundled model assets in APK: $asset_count/6"
+          asset_count="$(unzip -l "$apk" | grep -cE 'assets/models/(bn\.tzf|silero_vad\.onnx|tinypar\.tpar)(\.gz)?' || true)"
+          echo "Bundled model assets in APK: $asset_count/3 (bn + VAD + tinypar)"
           unzip -l "$apk" | grep 'assets/models/' || true
-          if [[ "$asset_count" != "6" ]]; then
+          if [[ "$asset_count" != "3" ]]; then
             listing="$(unzip -l "$apk" | awk 'NR>3 {print $1, $4}' | sort -k1,1nr | head -12 | tr '\n' ';')"
-            echo "::error::Expected 6 bundled model assets in APK, found $asset_count. Largest APK entries: $listing"
+            echo "::error::Expected 3 bundled model assets in APK, found $asset_count. Largest APK entries: $listing"
             exit 1
           fi
 
